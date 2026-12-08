@@ -3,14 +3,40 @@
 Pre-submission legal and store-policy checks for iOS and Android apps, so the
 compliance review happens before you press Submit instead of two weeks after.
 
-**Status: research phase.** Before writing any code I'm mapping the territory: what
-Apple and Google actually gate on, what an internal legal/privacy review checks, where
-the time goes, and what tooling already exists. Findings live in [`research/`](research/).
+**Status: research phase, no code yet.** The starting question: the legal review before
+an iOS app can ship takes about two weeks. Where does that time go, and could a tool
+take some of it back? The two documents below answer that, with sources.
 
-## Layout
+## Research
 
-- `research/` — landscape research, solution sketches, and the case for (or against)
-  building this.
+| Document | What it is |
+|---|---|
+| [`research/landscape.md`](research/landscape.md) | How pre-publication review works today: Apple's and Google's gates, the company-internal legal/privacy sign-off, the laws neither store checks, and the tools that exist. ~10k words, state as of 8 December 2026. |
+| [`research/solution-ideas.md`](research/solution-ideas.md) | Six solution candidates, a bottom-up business case, an open-source assessment, and a recommendation with the design decisions still open. |
+| [`research/notes/`](research/notes/) | The six underlying research notes (Apple, Google Play, internal review, regulation 2025–27, tooling, market), ~58k words with ~850 cited sources. |
+
+**The short version.** "Legal review" names two gates. The store gate takes hours to a
+couple of days for a well-prepared update; the two weeks sit inside the company, and
+over 90% of that elapsed time is queueing and intake rework rather than legal analysis,
+much of it for releases that didn't need a lawyer at all. The failure both gates share is
+the same one: declared data flows (privacy labels, Data Safety forms, privacy manifests,
+the policy text) that don't match what the binary actually does, and nobody verifies
+that before the reviewer sees it. Existing tools cover the mechanical layer unevenly and
+the judgment layer not at all.
+
+**Where this is heading** (nothing decided yet): an open-source, local-first CLI centred
+on a *release diff* (did this build change anything a reviewer needs to see?) and an
+*intake pack* (the evidence a reviewer asks for, generated from the build), on top of a
+rule pack where every rule carries its source text, URL and hash. No LLM in the first
+version; an optional, local-model-first interface later. The business case comes out as
+"open source, not a company"; the reasoning is in the second document.
+
+## Notes
+
+I expected to write up the App Store review process and find it slow. Instead the
+numbers say Apple decides most updates in half a day, and the time I had been blaming on
+the store was being spent waiting for a person to confirm properties of the build that a
+script could have listed. That reframing is the whole project.
 
 ## License
 
