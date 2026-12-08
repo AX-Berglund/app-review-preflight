@@ -24,3 +24,5 @@ node_modules/
 # Editors
 .idea/
 .vscode/
+.coverage
+coverage.xml
