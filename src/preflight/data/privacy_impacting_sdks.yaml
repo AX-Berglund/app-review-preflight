@@ -1,0 +1,102 @@
+# Apple's list of commonly used third-party SDKs that must ship a privacy manifest, and a
+# signature when used as a binary dependency. Apple: "You must include the privacy manifest
+# for any SDK listed below when you submit new apps in App Store Connect that include those
+# SDKs, or when you submit an app update that adds one of the listed SDKs", and "any SDKs
+# that repackage those on the list, are included in the requirement."
+#
+# The names are copied in the order and spelling of Apple's page, one entry per list item.
+# One item names two frameworks ("BoringSSL / openssl_grpc"); the matcher splits on " / ".
+# `retrieved` is the day this file was last compared with the page. Change nothing here from
+# memory.
+
+source:
+  url: https://developer.apple.com/support/third-party-SDK-requirements/
+  retrieved: "2026-12-08"
+
+sdks:
+  - Abseil
+  - AFNetworking
+  - Alamofire
+  - AppAuth
+  - BoringSSL / openssl_grpc
+  - Capacitor
+  - Charts
+  - connectivity_plus
+  - Cordova
+  - device_info_plus
+  - DKImagePickerController
+  - DKPhotoGallery
+  - FBAEMKit
+  - FBLPromises
+  - FBSDKCoreKit
+  - FBSDKCoreKit_Basics
+  - FBSDKLoginKit
+  - FBSDKShareKit
+  - file_picker
+  - FirebaseABTesting
+  - FirebaseAuth
+  - FirebaseCore
+  - FirebaseCoreDiagnostics
+  - FirebaseCoreExtension
+  - FirebaseCoreInternal
+  - FirebaseCrashlytics
+  - FirebaseDynamicLinks
+  - FirebaseFirestore
+  - FirebaseInstallations
+  - FirebaseMessaging
+  - FirebaseRemoteConfig
+  - Flutter
+  - flutter_inappwebview
+  - flutter_local_notifications
+  - fluttertoast
+  - FMDB
+  - geolocator_apple
+  - GoogleDataTransport
+  - GoogleSignIn
+  - GoogleToolboxForMac
+  - GoogleUtilities
+  - grpcpp
+  - GTMAppAuth
+  - GTMSessionFetcher
+  - hermes
+  - image_picker_ios
+  - IQKeyboardManager
+  - IQKeyboardManagerSwift
+  - Kingfisher
+  - leveldb
+  - Lottie
+  - MBProgressHUD
+  - nanopb
+  - OneSignal
+  - OneSignalCore
+  - OneSignalExtension
+  - OneSignalOutcomes
+  - OpenSSL
+  - OrderedSet
+  - package_info
+  - package_info_plus
+  - path_provider
+  - path_provider_ios
+  - Promises
+  - Protobuf
+  - Reachability
+  - RealmSwift
+  - RxCocoa
+  - RxRelay
+  - RxSwift
+  - SDWebImage
+  - share_plus
+  - shared_preferences_ios
+  - SnapKit
+  - sqflite
+  - Starscream
+  - SVProgressHUD
+  - SwiftyGif
+  - SwiftyJSON
+  - Toast
+  - UnityFramework
+  - url_launcher
+  - url_launcher_ios
+  - video_player_avfoundation
+  - wakelock
+  - webview_flutter_wkwebview

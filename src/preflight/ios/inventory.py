@@ -2,8 +2,9 @@
 
 Everything here is read from the bundle as shipped: ``Info.plist`` files and
 ``PrivacyInfo.xcprivacy`` manifests of the app, its embedded frameworks, app extensions
-and resource bundles. Static libraries linked into the main executable leave no bundle
-behind, so they are invisible to this pass; the Mach-O symbol scan covers them later.
+and resource bundles, and the imported symbols of every executable among them. Static
+libraries linked into the main executable leave no bundle behind, but their imports end up
+in the executable's symbol table, which is how their required-reason API use surfaces.
 Privacy manifests of static SDKs distributed through Swift Package Manager usually travel
 in a ``*.bundle`` resource bundle, which is why those are inventoried too.
 """
@@ -14,9 +15,13 @@ import plistlib
 from pathlib import Path
 from typing import Any
 
+from preflight.ios import listed_sdks
+from preflight.ios.macho import MachOError, read_imports
+from preflight.ios.required_reason import api_uses, reconcile
 from preflight.model import (
     AccessedApi,
     AppInfo,
+    Binary,
     CollectedDataType,
     Component,
     ComponentKind,
@@ -26,6 +31,9 @@ from preflight.model import (
 
 INFO_PLIST = "Info.plist"
 PRIVACY_MANIFEST = "PrivacyInfo.xcprivacy"
+EXECUTABLE_KEY = "CFBundleExecutable"
+
+_WITH_EXECUTABLE: frozenset[ComponentKind] = frozenset({"app", "framework", "extension"})
 
 _NESTED: tuple[tuple[str, ComponentKind], ...] = (
     ("*.framework", "framework"),
@@ -43,16 +51,7 @@ def scan_bundle(app: Path, source: Path) -> Inventory:
         warnings.append(f"{app.name}: no readable {INFO_PLIST}; app fields are empty")
         info = {}
 
-    components = [
-        Component(
-            kind="app",
-            name=app.name,
-            path=app.name,
-            identifier=_str(info.get("CFBundleIdentifier")),
-            version=_str(info.get("CFBundleShortVersionString")),
-            privacy_manifest=_read_manifest(app, app, warnings),
-        )
-    ]
+    components = [_bundle_component(app, app, "app", info, warnings)]
     for pattern, kind in _NESTED:
         for path in sorted(p for p in app.rglob(pattern) if p != app):
             components.append(_component(app, path, kind, warnings))
@@ -62,6 +61,7 @@ def scan_bundle(app: Path, source: Path) -> Inventory:
         source=str(source),
         app=_app_info(info),
         components=components,
+        findings=reconcile(components) + listed_sdks.check(components),
         warnings=warnings,
     )
 
@@ -69,11 +69,27 @@ def scan_bundle(app: Path, source: Path) -> Inventory:
 def _component(app: Path, path: Path, kind: ComponentKind, warnings: list[str]) -> Component:
     rel = str(path.relative_to(app.parent))
     if kind == "dylib":
-        return Component(kind=kind, name=path.name, path=rel)
+        return Component(
+            kind=kind, name=path.name, path=rel, binary=_read_binary(app, path, warnings)
+        )
     info = _read_plist(path / INFO_PLIST, app, warnings)
     if info is None:
         warnings.append(f"{rel}: no readable {INFO_PLIST}; identifier and version unknown")
         info = {}
+    return _bundle_component(app, path, kind, info, warnings)
+
+
+def _bundle_component(
+    app: Path, path: Path, kind: ComponentKind, info: dict[str, Any], warnings: list[str]
+) -> Component:
+    rel = str(path.relative_to(app.parent))
+    binary = None
+    if kind in _WITH_EXECUTABLE:
+        executable = path / (_str(info.get(EXECUTABLE_KEY)) or path.stem)
+        if executable.is_file():
+            binary = _read_binary(app, executable, warnings)
+        else:
+            warnings.append(f"{rel}: no executable {executable.name}; nothing to scan")
     return Component(
         kind=kind,
         name=path.name,
@@ -81,6 +97,23 @@ def _component(app: Path, path: Path, kind: ComponentKind, warnings: list[str]) 
         identifier=_str(info.get("CFBundleIdentifier")),
         version=_str(info.get("CFBundleShortVersionString")),
         privacy_manifest=_read_manifest(app, path, warnings),
+        binary=binary,
+    )
+
+
+def _read_binary(app: Path, path: Path, warnings: list[str]) -> Binary | None:
+    rel = str(path.relative_to(app.parent))
+    try:
+        imports = read_imports(path)
+    except (MachOError, OSError) as exc:
+        warnings.append(f"{rel}: unreadable binary ({exc})")
+        return None
+    return Binary(
+        path=rel,
+        architectures=imports.architectures,
+        imported_symbols=len(imports.symbols),
+        selectors=len(imports.selectors),
+        required_reason_apis=api_uses(imports),
     )
 
 

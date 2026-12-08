@@ -39,7 +39,11 @@ def main() -> None:
     help="Write to this file instead of standard output.",
 )
 def scan(artefact: Path, fmt: str, output: Path | None) -> None:
-    """Inventory what ARTEFACT ships: bundles, versions and privacy manifests.
+    """Inventory what ARTEFACT ships and report what its declarations leave out.
+
+    Lists every bundle with its version and privacy manifest, reads the imported symbols
+    of every executable, and reports required-reason API use that no covering manifest
+    declares, and listed SDKs shipped without a manifest.
 
     ARTEFACT is an .ipa file, an .xcarchive directory or a .app directory.
     """

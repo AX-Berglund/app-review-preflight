@@ -110,3 +110,28 @@ reviewer as questions, never as verdicts.
 
 **Why.** That is where active enforcement is, but each such rule adds a jurisdictional
 judgment the tool must not pretend to make.
+
+## 11. Mach-O parsing in pure Python, not a library
+
+*Added 8 December 2026, with the first binary analyser.*
+
+**Decision.** The symbol scan reads Mach-O files with `struct` and about two hundred
+lines of our own: the header, fat headers, `LC_SYMTAB` for the undefined symbols and the
+`__objc_methname` section for selector names. No parsing dependency.
+
+**Alternatives.** `lief`: complete (exports, chained fixups, code signatures) and well
+maintained, but a native wheel of several megabytes with its own release cadence, pulled in
+for one table read, and a hurdle for the pipx and GitHub Action installs decision 9 counts
+on. `macholib`: pure Python and small, but it stops at load commands, so the symbol table
+and string table would still be ours to decode, and it adds a dependency for the forty lines
+it would save.
+
+**Why.** The tool needs one well-specified slice of the format. Owning it means the error
+cases are ours to word (a truncated slice becomes a warning naming the offset), the test
+fixtures can be built byte by byte in the test suite instead of committed as opaque
+binaries, and the reader is checked against `nm -u` and `otool` output on real binaries
+rather than trusted. The cost is that format edge cases are ours too.
+
+**Reopen if** a real-app corpus shows binaries whose imports are not in `LC_SYMTAB` (for
+example a toolchain that strips undefined entries and leaves only chained-fixup imports), or
+if a later feature needs exports, code signatures or the dyld fixup chains themselves.
