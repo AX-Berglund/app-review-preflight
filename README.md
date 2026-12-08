@@ -40,4 +40,4 @@ script could have listed. That reframing is the whole project.
 
 ## License
 
-MIT
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
