@@ -14,7 +14,7 @@ take some of it back? The two documents below answer that, with sources.
 | [`research/landscape.md`](research/landscape.md) | How pre-publication review works today: Apple's and Google's gates, the company-internal legal/privacy sign-off, the laws neither store checks, and the tools that exist. ~10k words, state as of 8 December 2026. |
 | [`research/solution-ideas.md`](research/solution-ideas.md) | Six solution candidates, a bottom-up business case, an open-source assessment, and a recommendation with the design decisions still open. |
 | [`research/notes/`](research/notes/) | The six underlying research notes (Apple, Google Play, internal review, regulation 2025–27, tooling, market), ~58k words with ~850 cited sources. |
-| [`docs/decisions.md`](docs/decisions.md) | The ten design decisions taken before the first line of code, each with the alternatives and what would reopen it. |
+| [`docs/decisions.md`](docs/decisions.md) | The design decisions, each with the alternatives and what would reopen it: ten taken before the first line of code, and the ones added as the code arrived. |
 | [`research/phase0-validation.md`](research/phase0-validation.md) | Dated log of the checks that test the plan against reality: tool liveness, interviews, runs on real apps. |
 
 **The short version.** "Legal review" names two gates. The store gate takes hours to a
@@ -36,45 +36,83 @@ version; an optional, local-model-first interface later. The business case comes
 
 ## What it does today
 
-`preflight scan` opens an `.ipa`, an `.xcarchive` or a `.app` and inventories what it
-ships: the app's declared identity and purpose strings, every embedded framework,
-extension, dylib and resource bundle, and every `PrivacyInfo.xcprivacy` it finds, as
-declared. Nothing is judged yet. This is the fact base the rules, the release diff and the
-intake pack will run on.
+`preflight scan` opens an `.ipa`, an `.xcarchive` or a `.app` and reports two things.
+
+**What the build ships.** The app's declared identity and purpose strings; every embedded
+framework, extension, dylib and resource bundle with its identity; every
+`PrivacyInfo.xcprivacy`, as declared; and for every executable among them, the symbols it
+imports and the Objective-C selectors it names, read from the Mach-O file directly (thin or
+fat, every slice).
+
+**What the declarations leave out.** Two checks, each against an Apple list shipped as
+data with its source URL and the date it was last compared with the page:
+
+- *Required-reason APIs.* For each binary, the API categories it uses (file timestamps,
+  system boot time, disk space, active keyboards, user defaults), identified by the symbols
+  and selectors the APIs Apple lists leave in a linked binary, against the privacy manifest
+  of the bundle that includes the binary. An app's manifest does not cover a framework's
+  binary and a framework's does not cover the app's; a bare dylib is covered by the bundle
+  it sits in. Each gap is one finding: the binary, the category, the symbols seen, the
+  manifest that should have declared it, and the page that says so.
+- *Listed SDKs.* An embedded framework named after one of the 86 SDKs that Apple requires
+  to ship a privacy manifest, shipped without one.
+
+A finding is a fact with a citation, not a verdict. The rules, the release diff and the
+intake pack will run on this fact base.
 
 ```bash
 uv run preflight scan path/to/App.ipa
 uv run preflight scan --format json path/to/App.ipa -o inventory.json
 ```
 
-Output on the synthetic app the test suite builds (no real app is committed), trimmed:
+Output on the synthetic app the test suite builds (no real app is committed; the binaries
+are assembled byte by byte in the tests), trimmed to the new sections:
 
 ```text
 Focus Timer  com.example.focus  version 1.4.0 (140)
   platform ios   min OS 16.0   SDK iphoneos26.0   Xcode 2600
-  purpose strings 2   background modes remote-notification   URL schemes focus, focus-timer   ad network IDs 1
-  non-exempt encryption no
+  ...
 
-Components (6)
+Components (7)
   app              Focus.app  com.example.focus  1.4.0  [manifest]
+  framework        Focus.app/Frameworks/Alamofire.framework  org.alamofire.Alamofire  5.10.2  [no manifest]
   framework        Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]
-  framework        Focus.app/Frameworks/Legacy.framework  ?  ?  [no manifest]
-  dylib            Focus.app/Frameworks/libswiftCore.dylib  ?  ?  [no manifest]
-  extension        Focus.app/PlugIns/FocusWidget.appex  com.example.focus.widget  1.4.0  [no manifest]
-  resource_bundle  Focus.app/Crash_Crash.bundle  com.vendor.crash.resources  ?  [manifest]
+  ...
 
-Privacy manifests (3)
-  Focus.app/Frameworks/Analytics.framework: tracking yes, 1 tracking domain(s), 1 data type(s), 1 required-reason API(s)
-      tracks via t.vendor.example
-      collects NSPrivacyCollectedDataTypeDeviceID (linked, tracking): NSPrivacyCollectedDataTypePurposeThirdPartyAdvertising
-      accesses NSPrivacyAccessedAPICategorySystemBootTime: 35F9.1
+Binaries (4)
+  Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)
+      uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat
+      uses NSPrivacyAccessedAPICategoryUserDefaults via _OBJC_CLASS_$_NSUserDefaults
+  Focus.app/Frameworks/Analytics.framework/Analytics: arm64; 3 imported symbol(s), 0 selector(s)
+      uses NSPrivacyAccessedAPICategorySystemBootTime via _mach_absolute_time
+  ...
 
-Warnings (1)
+Findings (2)
+  required-reason-api-undeclared: Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
+      source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
+  listed-sdk-without-manifest: Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none
+      source: https://developer.apple.com/support/third-party-SDK-requirements/
+
+Warnings (3)
   Focus.app/Frameworks/Legacy.framework: no readable Info.plist; identifier and version unknown
+  Focus.app/Frameworks/Legacy.framework/Legacy: unreadable binary (4 bytes is too short for a Mach-O header)
+  ...
 ```
 
-Known blind spot: static libraries linked into the main executable leave no bundle
-behind, so they do not appear here. The Mach-O symbol scan, next on the list, covers them.
+The app's user-defaults use is declared with `CA92.1`, so it produces no finding; the
+Analytics framework declares its own boot-time use, so neither does that. The JSON output
+carries the same findings as a `findings` list and the per-component `binary` block
+(schema version 2).
+
+**What the scan cannot see.** A symbol table shows that a binary imports `stat`, not which
+code calls it: a static library linked into the app surfaces here as the app executable's
+own use, which is also where Apple expects the declaration, but the SDK is not named. An
+API reached without an import or a selector string, such as a name assembled at runtime for
+`dlsym` or `NSSelectorFromString`, leaves no trace. Whether a declared reason code is the
+right one is a judgment the tool does not make. SDK signatures, the second half of Apple's
+listed-SDK requirement, are not checked. And a privacy manifest inside a resource bundle,
+which is how static SDKs ship theirs, is mentioned in a finding but does not count as
+covering the executable; that is the position the check takes, and the one to argue with.
 
 ## Development
 
@@ -85,6 +123,12 @@ uv run pytest
 ```
 
 `ruff`, `mypy --strict` and the tests run in CI on Python 3.12 and 3.13.
+
+The Apple lists the checks use live in `src/preflight/data/`, each file with its source URL
+and retrieval date, edited only against the page. The symbol and selector names for the
+required-reason APIs were not written from memory: `tools/required-reason-probe/run.sh`
+compiles a Swift and an Objective-C probe that call every listed API against the iOS SDK and
+prints what the linked binaries import, which is where the YAML entries come from.
 
 ## Notes
 
