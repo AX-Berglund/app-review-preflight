@@ -14,7 +14,10 @@ Platform = Literal["ios", "android"]
 
 ComponentKind = Literal["app", "framework", "dylib", "extension", "resource_bundle"]
 
-SCHEMA_VERSION = 1
+FindingKind = Literal["required-reason-api-undeclared", "listed-sdk-without-manifest"]
+
+# 2: components gained `binary`, the inventory gained `findings`.
+SCHEMA_VERSION = 2
 
 
 @dataclass(kw_only=True)
@@ -47,6 +50,26 @@ class PrivacyManifest:
 
 
 @dataclass(kw_only=True)
+class ApiUse:
+    """One required-reason API category a binary touches, with the evidence for it."""
+
+    type: str
+    symbols: list[str] = field(default_factory=list)
+    selectors: list[str] = field(default_factory=list)
+
+
+@dataclass(kw_only=True)
+class Binary:
+    """A component's executable code, as far as the symbol scan reads it."""
+
+    path: str
+    architectures: list[str] = field(default_factory=list)
+    imported_symbols: int = 0
+    selectors: int = 0
+    required_reason_apis: list[ApiUse] = field(default_factory=list)
+
+
+@dataclass(kw_only=True)
 class Component:
     """A bundle inside the artefact: the app itself, an embedded framework, an extension."""
 
@@ -56,6 +79,29 @@ class Component:
     identifier: str | None = None
     version: str | None = None
     privacy_manifest: PrivacyManifest | None = None
+    binary: Binary | None = None
+
+
+@dataclass(kw_only=True)
+class Finding:
+    """Something observed in the artefact that its declarations do not account for.
+
+    A finding states a fact and cites the page the expectation comes from; it is not a
+    verdict. ``symbols`` and ``selectors`` are the evidence seen in ``binary``;
+    ``manifest`` is the privacy manifest that should have covered it, or None if the
+    bundle has none.
+    """
+
+    kind: FindingKind
+    message: str
+    component: str
+    source: str
+    binary: str | None = None
+    category: str | None = None
+    symbols: list[str] = field(default_factory=list)
+    selectors: list[str] = field(default_factory=list)
+    manifest: str | None = None
+    sdk: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -87,6 +133,7 @@ class Inventory:
     source: str
     app: AppInfo
     components: list[Component] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     schema_version: int = SCHEMA_VERSION
 

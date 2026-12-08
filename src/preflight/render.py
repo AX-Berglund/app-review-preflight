@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from preflight.model import Inventory, PrivacyManifest
+from preflight.model import Binary, Inventory, PrivacyManifest
 
 
 def render_text(inventory: Inventory) -> str:
@@ -33,6 +33,13 @@ def render_text(inventory: Inventory) -> str:
             f"{component.identifier or '?'}  {component.version or '?'}  [{manifest}]"
         )
 
+    binaries = [c.binary for c in inventory.components if c.binary]
+    if binaries:
+        lines.append("")
+        lines.append(f"Binaries ({len(binaries)})")
+        for binary in binaries:
+            lines.extend(_binary_lines(binary))
+
     manifests = [c for c in inventory.components if c.privacy_manifest]
     if manifests:
         lines.append("")
@@ -41,11 +48,29 @@ def render_text(inventory: Inventory) -> str:
             assert component.privacy_manifest is not None
             lines.extend(_manifest_lines(component.path, component.privacy_manifest))
 
+    if inventory.findings:
+        lines.append("")
+        lines.append(f"Findings ({len(inventory.findings)})")
+        for finding in inventory.findings:
+            lines.append(f"  {finding.kind}: {finding.message}")
+            lines.append(f"      source: {finding.source}")
+
     if inventory.warnings:
         lines.append("")
         lines.append(f"Warnings ({len(inventory.warnings)})")
         lines.extend(f"  {warning}" for warning in inventory.warnings)
     return "\n".join(lines) + "\n"
+
+
+def _binary_lines(binary: Binary) -> list[str]:
+    lines = [
+        f"  {binary.path}: {', '.join(binary.architectures)}; "
+        f"{binary.imported_symbols} imported symbol(s), {binary.selectors} selector(s)"
+    ]
+    for use in binary.required_reason_apis:
+        evidence = use.symbols + [f"selector {s}" for s in use.selectors]
+        lines.append(f"      uses {use.type} via {', '.join(evidence)}")
+    return lines
 
 
 def _manifest_lines(path: str, manifest: PrivacyManifest) -> list[str]:

@@ -38,6 +38,7 @@ def test_every_embedded_bundle_becomes_a_component(app_bundle: Path) -> None:
     by_path = {c.path: c for c in inventory.components}
     assert set(by_path) == {
         "Focus.app",
+        "Focus.app/Frameworks/Alamofire.framework",
         "Focus.app/Frameworks/Analytics.framework",
         "Focus.app/Frameworks/Legacy.framework",
         "Focus.app/Frameworks/libswiftCore.dylib",
@@ -80,6 +81,89 @@ def test_privacy_manifests_are_parsed_per_component(app_bundle: Path) -> None:
     assert by_path["Focus.app/Crash_Crash.bundle"].privacy_manifest is not None
     assert by_path["Focus.app/PlugIns/FocusWidget.appex"].privacy_manifest is None
     assert by_path["Focus.app/Frameworks/libswiftCore.dylib"].privacy_manifest is None
+
+
+def test_every_executable_is_read_and_bundles_without_code_have_no_binary(
+    app_bundle: Path,
+) -> None:
+    by_path = {c.path: c for c in inventory_of(app_bundle).components}
+
+    main = by_path["Focus.app"].binary
+    assert main is not None
+    assert main.path == "Focus.app/Focus"
+    assert main.architectures == ["arm64", "arm64e"]  # a fat binary, both slices read
+    assert (main.imported_symbols, main.selectors) == (5, 3)
+
+    analytics = by_path["Focus.app/Frameworks/Analytics.framework"].binary
+    assert analytics is not None
+    assert analytics.path == "Focus.app/Frameworks/Analytics.framework/Analytics"
+    assert analytics.architectures == ["arm64"]
+
+    widget = by_path["Focus.app/PlugIns/FocusWidget.appex"].binary
+    assert widget is not None and widget.path.endswith("FocusWidget.appex/FocusWidget")
+
+    assert by_path["Focus.app/Crash_Crash.bundle"].binary is None  # resources only
+    assert by_path["Focus.app/Frameworks/Legacy.framework"].binary is None  # unreadable
+    assert by_path["Focus.app/Frameworks/libswiftCore.dylib"].binary is None  # unreadable
+
+
+def test_required_reason_api_use_is_attributed_to_the_binary_that_imports_it(
+    app_bundle: Path,
+) -> None:
+    by_path = {c.path: c for c in inventory_of(app_bundle).components}
+    main = by_path["Focus.app"].binary
+    assert main is not None
+    assert [(u.type, u.symbols, u.selectors) for u in main.required_reason_apis] == [
+        ("NSPrivacyAccessedAPICategoryFileTimestamp", ["_fstat", "_stat"], []),
+        ("NSPrivacyAccessedAPICategoryUserDefaults", ["_OBJC_CLASS_$_NSUserDefaults"], []),
+    ]
+    analytics = by_path["Focus.app/Frameworks/Analytics.framework"].binary
+    assert analytics is not None
+    assert [u.type for u in analytics.required_reason_apis] == [
+        "NSPrivacyAccessedAPICategorySystemBootTime"
+    ]
+    alamofire = by_path["Focus.app/Frameworks/Alamofire.framework"].binary
+    assert alamofire is not None and alamofire.required_reason_apis == []
+
+
+def test_findings_name_the_undeclared_category_and_the_bare_listed_sdk(app_bundle: Path) -> None:
+    findings = inventory_of(app_bundle).findings
+    assert [f.kind for f in findings] == [
+        "required-reason-api-undeclared",
+        "listed-sdk-without-manifest",
+    ]
+
+    timestamp, alamofire = findings
+    assert timestamp.binary == "Focus.app/Focus"
+    assert timestamp.category == "NSPrivacyAccessedAPICategoryFileTimestamp"
+    assert timestamp.symbols == ["_fstat", "_stat"]
+    assert timestamp.manifest == "Focus.app/PrivacyInfo.xcprivacy"
+    assert timestamp.source.startswith("https://developer.apple.com/documentation/")
+    # UserDefaults is used too, and declared with CA92.1: no finding for it.
+    assert all(f.category != "NSPrivacyAccessedAPICategoryUserDefaults" for f in findings)
+    # Analytics uses SystemBootTime and its own manifest declares it: covered.
+    assert all("Analytics" not in f.component for f in findings)
+
+    assert alamofire.component == "Focus.app/Frameworks/Alamofire.framework"
+    assert alamofire.sdk == "Alamofire"
+    assert alamofire.manifest is None
+    assert alamofire.source == "https://developer.apple.com/support/third-party-SDK-requirements/"
+
+
+def test_unreadable_binaries_are_warnings_not_failures(app_bundle: Path) -> None:
+    warnings = inventory_of(app_bundle).warnings
+    unreadable = [w for w in warnings if "unreadable binary" in w]
+    assert len(unreadable) == 2
+    assert any("Legacy.framework/Legacy" in w for w in unreadable)
+    assert any("libswiftCore.dylib" in w and "too short" in w for w in unreadable)
+
+
+def test_bundle_without_its_executable_is_a_warning(app_bundle: Path) -> None:
+    (app_bundle / "Frameworks" / "Analytics.framework" / "Analytics").unlink()
+    inventory = inventory_of(app_bundle)
+    analytics = next(c for c in inventory.components if c.name == "Analytics.framework")
+    assert analytics.binary is None
+    assert any("Analytics.framework: no executable Analytics" in w for w in inventory.warnings)
 
 
 def test_missing_info_plist_is_a_warning_not_a_failure(app_bundle: Path) -> None:
@@ -154,7 +238,7 @@ def test_ipa_with_two_apps_is_rejected(tmp_path: Path) -> None:
 def test_inventory_serialises_to_json(app_bundle: Path) -> None:
     data = json.loads(json.dumps(inventory_of(app_bundle).to_dict()))
     assert data["platform"] == "ios"
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
     assert data["app"]["identifier"] == "com.example.focus"
     assert {c["kind"] for c in data["components"]} == {
         "app",
@@ -163,3 +247,13 @@ def test_inventory_serialises_to_json(app_bundle: Path) -> None:
         "extension",
         "resource_bundle",
     }
+    assert data["components"][0]["binary"]["architectures"] == ["arm64", "arm64e"]
+    assert data["components"][0]["binary"]["required_reason_apis"][0]["symbols"] == [
+        "_fstat",
+        "_stat",
+    ]
+    assert [f["kind"] for f in data["findings"]] == [
+        "required-reason-api-undeclared",
+        "listed-sdk-without-manifest",
+    ]
+    assert data["findings"][1]["manifest"] is None
