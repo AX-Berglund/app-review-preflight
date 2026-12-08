@@ -1,0 +1,108 @@
+# Apple's required-reason API categories: the APIs in each, the reason codes a privacy
+# manifest may declare for it, and what each API leaves behind in a linked Mach-O binary.
+#
+# Categories, API names and reason codes are copied from Apple's documentation of the
+# NSPrivacyAccessedAPIType key, which the article "Describing use of required reason API"
+# links to for the lists. Apple changes this list from time to time; `retrieved` is the day
+# this file was last compared with the page. Change nothing here from memory.
+#
+# `symbols` are undefined (imported) symbol names and `selectors` are Objective-C selector
+# names, as a binary that calls the API shows them. They were observed, not inferred: a
+# probe calling every API below in Swift and in Objective-C was compiled with Xcode 27.0
+# (Swift 6.4, clang 21) against the iOS 27.0 SDK and the iOS 16 simulator SDK, then read
+# with `nm -u` and `otool -s __TEXT __objc_methname`. The probe is in tools/required-reason-probe/.
+#
+# Three C functions appear under two categories, as they do on Apple's page: getattrlist,
+# fgetattrlist and getattrlistat are both file-timestamp and disk-space APIs. The
+# reconciliation treats such a symbol as covered when any category listing it is declared.
+
+source:
+  url: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
+  article: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+  retrieved: "2026-12-08"
+
+categories:
+  - type: NSPrivacyAccessedAPICategoryFileTimestamp
+    name: File timestamp
+    reasons: [DDA9.1, C617.1, 3B52.1, 0A2A.1]
+    apis:
+      - name: FileAttributeKey.creationDate
+        symbols: [_NSFileCreationDate]
+      - name: FileAttributeKey.modificationDate
+        symbols: [_NSFileModificationDate]
+      - name: UIDocument.fileModificationDate
+        selectors: [fileModificationDate]
+      - name: URLResourceKey.contentModificationDateKey
+        symbols: [_NSURLContentModificationDateKey]
+      - name: URLResourceKey.creationDateKey
+        symbols: [_NSURLCreationDateKey]
+      - name: getattrlist
+        symbols: [_getattrlist]
+      - name: getattrlistbulk
+        symbols: [_getattrlistbulk]
+      - name: fgetattrlist
+        symbols: [_fgetattrlist]
+      - name: stat
+        symbols: [_stat]
+      - name: fstat
+        symbols: [_fstat]
+      - name: fstatat
+        symbols: [_fstatat]
+      - name: lstat
+        symbols: [_lstat]
+      - name: getattrlistat
+        symbols: [_getattrlistat]
+
+  - type: NSPrivacyAccessedAPICategorySystemBootTime
+    name: System boot time
+    reasons: [35F9.1, 8FFB.1, 3D61.1]
+    apis:
+      - name: ProcessInfo.systemUptime
+        selectors: [systemUptime]
+      - name: mach_absolute_time
+        symbols: [_mach_absolute_time]
+
+  - type: NSPrivacyAccessedAPICategoryDiskSpace
+    name: Disk space
+    reasons: [85F4.1, E174.1, 7D9E.1, B728.1]
+    apis:
+      - name: URLResourceKey.volumeAvailableCapacityKey
+        symbols: [_NSURLVolumeAvailableCapacityKey]
+      - name: URLResourceKey.volumeAvailableCapacityForImportantUsageKey
+        symbols: [_NSURLVolumeAvailableCapacityForImportantUsageKey]
+      - name: URLResourceKey.volumeAvailableCapacityForOpportunisticUsageKey
+        symbols: [_NSURLVolumeAvailableCapacityForOpportunisticUsageKey]
+      - name: URLResourceKey.volumeTotalCapacityKey
+        symbols: [_NSURLVolumeTotalCapacityKey]
+      - name: FileAttributeKey.systemFreeSize
+        symbols: [_NSFileSystemFreeSize]
+      - name: FileAttributeKey.systemSize
+        symbols: [_NSFileSystemSize]
+      - name: statfs
+        symbols: [_statfs]
+      - name: statvfs
+        symbols: [_statvfs]
+      - name: fstatfs
+        symbols: [_fstatfs]
+      - name: fstatvfs
+        symbols: [_fstatvfs]
+      - name: getattrlist
+        symbols: [_getattrlist]
+      - name: fgetattrlist
+        symbols: [_fgetattrlist]
+      - name: getattrlistat
+        symbols: [_getattrlistat]
+
+  - type: NSPrivacyAccessedAPICategoryActiveKeyboards
+    name: Active keyboards
+    reasons: [3EC4.1, 54BD.1]
+    apis:
+      - name: UITextInputMode.activeInputModes
+        selectors: [activeInputModes]
+
+  - type: NSPrivacyAccessedAPICategoryUserDefaults
+    name: User defaults
+    reasons: [CA92.1, 1C8F.1, C56D.1, AC6B.1]
+    apis:
+      - name: UserDefaults
+        symbols: ["_OBJC_CLASS_$_NSUserDefaults"]
