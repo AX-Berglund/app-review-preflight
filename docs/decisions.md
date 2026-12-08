@@ -1,0 +1,112 @@
+# Design decisions
+
+Decisions taken before the first line of code, 8 December 2026, each with the
+alternatives considered and the condition that would reopen it. The research behind them
+is in [`research/solution-ideas.md`](../research/solution-ideas.md), section 5.
+
+## 1. iOS-first code, cross-store data model from the first commit
+
+**Decision.** The first analysers read iOS artefacts (`.ipa`, `.xcarchive`). The
+inventory, finding and rule schemas are platform-tagged from day one, so an Android
+analyser adds a platform rather than forcing a rewrite.
+
+**Alternatives.** iOS only: faster, but the one unoccupied position in the tooling
+landscape is cross-store, and an iOS-only tool looks like the dozen iOS-only agent skills.
+Both platforms at once: doubles the surface before the inventory is proven right on either.
+
+**Reopen if** the Android analyser in phase 2 cannot reuse the model without breaking
+changes.
+
+## 2. Built artefact first, runtime later
+
+**Decision.** Analyse what the store sees, the archive, rather than project files or a
+running app.
+
+**Alternatives.** Project files and lockfiles: easy and wrong, because they miss binary
+SDKs and transitive frameworks. Runtime capture: the truth, but the largest surface, the
+most exposed to platform changes, and it demands accuracy claims before a corpus exists to
+measure them on.
+
+**Reopen** once the artefact inventory has a measured false-positive rate on real apps.
+Runtime then arrives as an integration (MobSF first), not a rewrite.
+
+## 3. No LLM in the MVP
+
+**Decision.** Every check in phase 1 is deterministic, and every finding cites a rule
+that carries its source text, URL and hash.
+
+**Alternatives.** LLM-written findings: fast to demo, impossible to verify, the one
+configuration an enterprise legal department blocks, and the product shape the FTC's
+DoNotPay order targeted.
+
+**Reopen** in phase 3, behind an interface, once there is a corpus to measure a model
+against.
+
+## 4. Local model by default, when a model arrives
+
+**Decision.** The `llm:` interface defaults to a local open-weight model; hosted APIs are
+opt-in.
+
+**Why.** It is the only configuration a legal department will allow near a privacy policy
+or source code. The verbatim-span rule (a cited span must be re-found in the source
+document, or the finding is dropped) limits the damage either way.
+
+## 5. Rules are YAML validated by a JSON schema
+
+**Decision.** The rule pack is YAML files validated by a JSON schema, with pattern fields
+where a check needs them.
+
+**Alternatives.** Rego and OPA: more expressive and reusable by that ecosystem, at a
+steeper contribution curve. Semgrep patterns: good for code, poor for plist and manifest
+facts.
+
+**Reopen if** more than a handful of rules need logic YAML cannot express.
+
+## 6. Apache-2.0
+
+**Decision.** Relicensed from MIT to Apache-2.0 before any outside contribution.
+
+**Why.** The patent grant enterprise reviewers ask about, and the licence of the tools this
+one sits next to in CI (Trivy, Checkov, OPA, Infracost). The rule pack stays permissive
+forever, whatever happens to the rest.
+
+## 7. The hand-off is the user
+
+**Decision.** The developer runs the tool; the primary output is the pack a reviewer
+reads.
+
+**Alternatives.** Developer-only output competes with free agent skills. Legal-only
+tooling faces the most hostile buyer in the market.
+
+## 8. A new repository, not a contribution to greenlight
+
+**Decision.** A fresh, data-first repository.
+
+**Why.** greenlight (RevylAI) was the natural home for a linter contribution. On
+8 December 2026 its last push was 5 August 2026, with five outside pull requests
+unanswered since 19 September; see
+[`research/phase0-validation.md`](../research/phase0-validation.md).
+
+**Reopen if** greenlight becomes active again. The inventory format should stay importable
+by it either way.
+
+## 9. Python 3.12 and later
+
+**Decision.** Python, distributed with uv or pipx and as a GitHub Action.
+
+**Alternatives.** Go: a single static binary, and what greenlight uses. Swift: native
+plist handling, but every contributor needs Xcode.
+
+**Why.** It matches MobSF, Checkov and the people most likely to contribute rules, and
+`plistlib`, `zipfile` and Mach-O parsers already exist. Go would win only if a single
+binary for iOS developers mattered more than contributor breadth.
+
+## 10. Store rules first, law later and only as questions
+
+**Decision.** Phase 1 rules are store requirements with a checkable artefact. EU law-only
+rules with artefacts (consent before SDK initialisation, the DSA Article 16 entry point,
+AI Act Article 50 disclosure, trader fields) arrive in phase 3 and are surfaced to the
+reviewer as questions, never as verdicts.
+
+**Why.** That is where active enforcement is, but each such rule adds a jurisdictional
+judgment the tool must not pretend to make.
