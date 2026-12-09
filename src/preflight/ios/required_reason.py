@@ -23,14 +23,13 @@ from dataclasses import dataclass
 from functools import cache
 
 from preflight.data import load
+from preflight.ios.bundles import enclosing_bundle, nested_resource_bundles
 from preflight.ios.macho import MachOImports
 from preflight.model import ApiUse, Component, Finding, FindingKind, PrivacyManifest
 
 DATA_FILE = "required_reason_apis.yaml"
 KIND: FindingKind = "required-reason-api-undeclared"
 NESTED_KIND: FindingKind = "manifest-in-nested-resource-bundle"
-
-_BUNDLE_KINDS = {"app", "embedded_app", "framework", "extension"}
 
 
 @dataclass(frozen=True)
@@ -157,13 +156,7 @@ def _covering_bundle(component: Component, components: list[Component]) -> Compo
     """The bundle whose manifest must report the component's API use."""
     if component.kind != "dylib":
         return component
-    return _enclosing_bundle(component.path, components)
-
-
-def _enclosing_bundle(path: str, components: list[Component]) -> Component | None:
-    """The innermost app, embedded app, framework or extension that ``path`` sits in."""
-    enclosing = [c for c in components if c.kind in _BUNDLE_KINDS and path.startswith(c.path + "/")]
-    return max(enclosing, key=lambda c: len(c.path), default=None)
+    return enclosing_bundle(component.path, components)
 
 
 def _nested_declarations(
@@ -171,17 +164,12 @@ def _nested_declarations(
 ) -> list[str]:
     """Manifests of resource bundles directly inside ``covering`` that declare ``category``.
 
-    That is where Xcode puts a Swift package's manifest. A resource bundle inside some
-    other framework within ``covering`` belongs to that framework and says nothing about
-    this binary.
+    That is where Xcode puts a Swift package's manifest.
     """
     return [
         c.privacy_manifest.path
-        for c in components
-        if c.kind == "resource_bundle"
-        and c.privacy_manifest is not None
-        and _enclosing_bundle(c.path, components) is covering
-        and category in _declared(c.privacy_manifest)
+        for c in nested_resource_bundles(covering, components)
+        if c.privacy_manifest is not None and category in _declared(c.privacy_manifest)
     ]
 
 
