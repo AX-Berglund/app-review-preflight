@@ -38,9 +38,9 @@ version; an optional, local-model-first interface later. The business case comes
 
 `preflight scan` opens an `.ipa`, an `.xcarchive` or a `.app` and reports two things.
 
-**What the build ships.** The app's declared identity and purpose strings; every embedded
-framework, extension, dylib and resource bundle with its identity; every
-`PrivacyInfo.xcprivacy`, as declared; and for every executable among them, the symbols it
+**What the build ships.** The app's declared identity and purpose strings; every app embedded
+in it (a watchOS app, an App Clip), framework, extension, dylib and resource bundle with its
+identity; every `PrivacyInfo.xcprivacy`, as declared; and for every executable among them, the symbols it
 imports and the Objective-C selectors it names, read from the Mach-O file directly (thin or
 fat, every slice).
 
@@ -52,7 +52,8 @@ data with its source URL and the date it was last compared with the page:
   and selectors the APIs Apple lists leave in a linked binary, against the privacy manifest
   of the bundle that includes the binary. An app's manifest does not cover a framework's
   binary and a framework's does not cover the app's; a bare dylib is covered by the bundle
-  it sits in. Each gap is one finding: the binary, the category, the symbols seen, the
+  it sits in; an embedded watchOS app is a bundle of its own, covered by its manifest and
+  not the phone app's. Each gap is one finding: the binary, the category, the symbols seen, the
   manifest that should have declared it, and the page that says so.
 - *Listed SDKs.* An embedded framework named after one of the 86 SDKs that Apple requires
   to ship a privacy manifest, shipped without one.
@@ -81,17 +82,20 @@ Focus Timer  com.example.focus  version 1.4.0 (140)
   platform ios   min OS 16.0   SDK iphoneos26.0   Xcode 2600
   ...
 
-Components (9)
+Components (10)
   app              Focus.app  com.example.focus  1.4.0  [manifest]
+  embedded_app     Focus.app/Watch/FocusWatch.app  com.example.focus.watchkitapp  1.4.0  [no manifest]
   framework        Focus.app/Frameworks/Alamofire.framework  org.alamofire.Alamofire  5.10.2  [no manifest]
   framework        Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]
   framework        Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework  Net--5D3F0A1C-PackageProduct  1.0  [no manifest]
   ...
   resource_bundle  Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle  Net-Net-resources  ?  [manifest]
 
-Binaries (5)
+Binaries (6)
   Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)
       uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat
+      uses NSPrivacyAccessedAPICategoryUserDefaults via _OBJC_CLASS_$_NSUserDefaults
+  Focus.app/Watch/FocusWatch.app/FocusWatch: arm64; 3 imported symbol(s), 0 selector(s)
       uses NSPrivacyAccessedAPICategoryUserDefaults via _OBJC_CLASS_$_NSUserDefaults
   Focus.app/Frameworks/Analytics.framework/Analytics: arm64; 3 imported symbol(s), 0 selector(s)
       uses NSPrivacyAccessedAPICategorySystemBootTime via _mach_absolute_time
@@ -99,8 +103,10 @@ Binaries (5)
       uses NSPrivacyAccessedAPICategoryDiskSpace via _statfs
   ...
 
-Findings (3)
+Findings (4)
   required-reason-api-undeclared: Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
+      source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
+  required-reason-api-undeclared: Focus.app/Watch/FocusWatch.app/FocusWatch uses NSPrivacyAccessedAPICategoryUserDefaults (_OBJC_CLASS_$_NSUserDefaults); no privacy manifest in Focus.app/Watch/FocusWatch.app covers it
       source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
   manifest-in-nested-resource-bundle: Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_-5D3F0A1C_PackageProduct uses NSPrivacyAccessedAPICategoryDiskSpace (_statfs); no privacy manifest in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework covers it; declared in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework
       source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
@@ -114,10 +120,12 @@ Warnings (3)
 ```
 
 The app's user-defaults use is declared with `CA92.1`, so it produces no finding; the
-Analytics framework declares its own boot-time use, so neither does that. The dynamically
+Analytics framework declares its own boot-time use, so neither does that. The watch app uses
+user defaults too, and the phone app's declaration is not its own: an embedded app is a
+bundle of its own, with its own manifest or, as here, none. The dynamically
 linked package declares its disk-space use in the bundle Xcode nested inside its framework,
 which is the lower-grade finding. The JSON output carries the same findings as a `findings`
-list and the per-component `binary` block (schema version 3).
+list and the per-component `binary` block (schema version 4).
 
 **What the scan cannot see.** A symbol table shows that a binary imports `stat`, not which
 code calls it: a static library linked into the app surfaces here as the app executable's
