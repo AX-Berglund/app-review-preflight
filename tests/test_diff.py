@@ -443,3 +443,20 @@ def test_diff_serialises_to_json(app_bundle: Path, new_app: Path) -> None:
         "after": "Focus Timer Pro",
         "component": None,
     }
+
+
+def test_text_output_spells_out_a_data_type_whose_purposes_changed(app_bundle: Path) -> None:
+    from preflight.render import render_diff_text
+
+    old = inventory_of(app_bundle)
+    new = copy.deepcopy(old)
+    manifest = new.components[0].privacy_manifest
+    assert manifest is not None
+    manifest.collected_data_types[0].purposes.append("NSPrivacyCollectedDataTypePurposeAnalytics")
+    text = render_diff_text(diff_inventories(old, new))
+    assert (
+        "  Focus.app  changed NSPrivacyCollectedDataTypeCrashData: purposes "
+        "NSPrivacyCollectedDataTypePurposeAppFunctionality -> "
+        "NSPrivacyCollectedDataTypePurposeAppFunctionality, "
+        "NSPrivacyCollectedDataTypePurposeAnalytics"
+    ) in text.splitlines()

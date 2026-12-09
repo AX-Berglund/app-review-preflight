@@ -25,6 +25,10 @@ def test_a_json_that_is_not_an_inventory_is_refused() -> None:
         Inventory.from_dict({"hello": "world"})
     with pytest.raises(InventoryFormatError, match="expected an object"):
         Inventory.from_dict(["not", "an", "object"])
+    with pytest.raises(InventoryFormatError, match="components: expected a list, got str"):
+        Inventory.from_dict(
+            {"platform": "ios", "schema_version": SCHEMA_VERSION, "components": "x"}
+        )
 
 
 def test_another_schema_version_is_refused_not_upgraded(app_bundle: Path) -> None:
