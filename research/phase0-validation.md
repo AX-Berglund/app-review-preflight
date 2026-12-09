@@ -176,6 +176,106 @@ none with an App Clip or a Catalyst build. Nothing here says what App Store Conn
 enforces: NetNewsWire ships with four gaps by Apple's written rule, which is a question for
 the interviews or for an upload under a developer team.
 
+## 9 December 2026: re-run after the fixes for #5, #6 and #13
+
+Question: do the three fixes merged on 9 December (#14 queried schemes in the text header,
+#15 the `embedded_app` component kind, #16 the listed-SDK check on package products and
+nested manifests) do on the real archives what they do on the fixture? Neither they nor #12
+(decision 12) had been run on a real archive before. The three apps were rebuilt from the
+same sources as on 8 December, on the same Mac with the same Xcode 27.0 (27A266a), with the
+same `xcodebuild archive` invocations, into fresh derived-data and package directories;
+`preflight` at f0fe6fc (schema version 5). Nothing from the archives is committed.
+
+| App | Source | Archive | Components / manifests / warnings | Binaries / findings |
+|---|---|---|---|---|
+| NetNewsWire | `main` at 9a566ed (8 December, "Write iOS release notes") | 3 min 40 s with submodules and secrets, 64 MB; app 7.4 (7248) | 21 / 1 / 0, as on 8 December | 19 / 4, the same four |
+| Wikipedia | `releases/2026.10.13` at 1da89343 | 8 min 19 s, 384 MB | 38 / 16 / 2, as on 8 December | 7 / 3, the same three |
+| Home Assistant | `release/2026.10.3/2026.3322` at 2524b83e | 10 min 59 s, 642 MB; app 2026.10.3 (2026) | 109 / 73 / 0: the 108 of 8 December plus the watch app | 27 / 19: the 26 and 13 of 8 December plus the watch executable and its 2 findings, plus 4 listed-SDK findings |
+
+The three archives were built concurrently, so the times are upper bounds. Scans took 0.2 to
+1.0 s per run through `uv run`, interpreter start-up included; the inventory itself has not
+changed in cost.
+
+### The checks
+
+**Embedded app (#5).** Confirmed. Row 2 of Home Assistant's 109 is
+
+```text
+  embedded_app     Home Assistant.app/Watch/HomeAssistant-WatchApp.app  io.robbie.HomeAssistant.watchkitapp  2026.10.3  [no manifest]
+```
+
+right after the app; the other 107 rows are the 8 December rows (17 frameworks, 8 extensions,
+82 resource bundles, by kind and count). The watch executable is read (arm64 and arm64_32;
+`nm -u` and `otool -v -s __TEXT __objc_methname` on the archive agree on both symbols below) and
+gets two findings of its own: user defaults, `no privacy manifest in
+Home Assistant.app/Watch/HomeAssistant-WatchApp.app covers it`, and system boot time via the
+`systemUptime` selector, the nested kind, citing
+`Watch/HomeAssistant-WatchApp.app/Alamofire_Alamofire.bundle/PrivacyInfo.xcprivacy`: the bundle
+inside the watch app, not the identical one at the phone app's root, which is the scoping the
+fix was for. The call site is first-party, `Sources/WatchApp/Assist/WatchAudioRecorder.swift:159`
+(`ProcessInfo.processInfo.systemUptime`). The watch app's plist facts that #5 listed (minimum
+watchOS 9.0, SDK `watchos27.0`, `WKApplication`, three purpose strings) are in the archive but
+not in the component row, which carries identifier, version, manifest and binary for every
+kind; lifting per-bundle plist facts into the component is a model question, not this fix.
+
+**Package products (#13).** Confirmed. Four `listed-sdk-manifest-in-nested-resource-bundle`
+findings and no `listed-sdk-without-manifest`: Alamofire (`Alamofire_-213FC01918BCE467_PackageProduct.framework`)
+and Starscream (`Starscream_-28B45D6D6158F1E1_PackageProduct.framework`), each in the phone
+app's `Frameworks/` and again in the watch app's. Each cites the
+`<Package>_<Target>.bundle/PrivacyInfo.xcprivacy` inside the framework; opened, Alamofire's
+declares system boot time with `35F9.1` and Starscream's declares nothing (every key empty,
+tracking `false`). Neither framework root has a manifest. On 8 December the check reported
+nothing for either, because the names never matched.
+
+**Queried schemes (#6).** Confirmed. The second header line reads `URL schemes feed, feeds,
+netnewswire   queried schemes mailto, org-appextension-feature-password-management`
+(NetNewsWire), `URL schemes wikipedia, wikipedia-official   queried schemes mailto` (Wikipedia)
+and `URL schemes homeassistant   queried schemes googlechrome, googlechromes,
+googlechrome-x-callback, fb, tweetbot, twitter, shortcuts, firefox, firefox-focus, firefox-klar`
+(Home Assistant): the same lists, in the same order, as `app.queried_schemes` in the JSON
+output. Two, one and ten.
+
+**New findings since 8 December.** Six, all on Home Assistant and all labelled above: the two
+for the watch executable and the four listed-SDK ones. The 13 of 8 December are all still
+there. Five of them are now `manifest-in-nested-resource-bundle` (decision 12, merged as #12 on
+9 December and run on a real archive for the first time here): the phone app's file-timestamp
+use, cited to the GoogleUtilities, XCGLogger and ZIPFoundation bundles at the app root; its
+boot-time use, cited to `Alamofire_Alamofire.bundle` at the app root; its user-defaults use,
+cited to the four Firebase and GoogleUtilities bundles; and the two Alamofire package-product
+copies. The phone app's disk-space use stays `required-reason-api-undeclared`: no bundle at
+the app root declares that category. NetNewsWire and Wikipedia have no package resource
+bundle that declares a category their binaries use, so nothing there changed kind.
+
+### Two things the real archive shows that the fixture does not
+
+**Xcode copies a dynamic package's resource bundle to the host as well.** `Alamofire_Alamofire.bundle`
+exists ten times in the Home Assistant archive: at the phone app's root, at the watch app's
+root, in each of the seven extensions, and inside the `*_PackageProduct.framework`. `otool -L`
+on the watch executable links `@rpath/Alamofire_-213FC01918BCE467_PackageProduct.framework`,
+so the root copies are not evidence of a static link. Decision 12 describes the host copy as
+the static case; it is also there for a dynamic one. Nothing in the checks depends on the
+difference (each bundle speaks for the bundle that holds it, decision 12), but #8 (grouping
+duplicate SDK bundles) has one more reason to exist.
+
+**A nested declaration can belong to a different party than the binary that uses the API.**
+The phone and watch executables call `ProcessInfo.processInfo.systemUptime` in first-party code
+(`Sources/App/Assist/Local/SpeechTranscriber.swift:271`, `Sources/App/Assist/Audio/AudioRecorder.swift:185`,
+`Sources/WatchApp/Assist/WatchAudioRecorder.swift:159`), and the only declaration of that
+category at either root is Alamofire's, written for Alamofire's own use. The inventory states
+exactly that (the manifest it cites is in Alamofire's bundle), and the finding is the nested
+kind because the layout is the one decision 12 describes. Whether a package's declaration
+speaks for the host's own code is a question the rule pack has to answer; the inventory cannot
+tell a package's use from the host's from the symbol table alone. Filed as #18.
+
+### Conclusion
+
+The three fixes do on the real archives what they do on the fixture, and nothing else:
+NetNewsWire and Wikipedia are row-for-row and finding-for-finding what they were on
+8 December; Home Assistant gains the one row, the one binary and the six findings the fixes
+were meant to produce, each confirmed against the archive with `plutil`, `nm` and `otool`.
+Decision 12's kind appears on the real app where expected. The open question it leaves, a
+nested declaration that is not the user's own, is for the rule pack.
+
 ## Open
 
 - Interviews with five people on the legal or privacy side of an app release: what they
@@ -188,6 +288,10 @@ the interviews or for an upload under a developer team.
   `preflight scan` exists. Done 8 December, above: 0 in 167 rows; one omission (#5).
 - Decide whether a package manifest nested inside a `*_PackageProduct.framework` covers
   that framework's binary (#10) before the rule pack encodes the required-reason check.
+  Decided 9 December: a finding kind of its own, for the rule pack to weigh (decisions 12
+  and 13); confirmed on the real archive the same day, above.
+- Decide, in the rule pack, whether a package's nested declaration speaks for the host
+  binary's own use of the same category (#18). The inventory cannot tell the two apart.
 - Find out what App Store Connect enforces for embedded first-party frameworks and
   extensions without their own manifest: NetNewsWire 7.4 ships with four such gaps by
   Apple's written rule. Ask in the interviews, or upload a test build once a team exists.
