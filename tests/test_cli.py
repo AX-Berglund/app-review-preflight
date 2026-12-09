@@ -27,7 +27,7 @@ def test_scan_text_lists_app_components_and_manifests(ipa_file: Path) -> None:
     assert "Focus Timer  com.example.focus  version 1.4.0 (140)" in result.output
     assert "background modes remote-notification   ad network IDs 1" in result.output
     assert "  URL schemes focus, focus-timer   queried schemes things" in result.output
-    assert "Components (10)" in result.output
+    assert "Components (12)" in result.output
     assert (
         "embedded_app     Focus.app/Watch/FocusWatch.app  com.example.focus.watchkitapp  1.4.0  "
         "[no manifest]"
@@ -37,10 +37,10 @@ def test_scan_text_lists_app_components_and_manifests(ipa_file: Path) -> None:
     )
     assert "tracks via t.vendor.example" in result.output
     assert "NSCameraUsageDescription: Scan paper notes into tasks." in result.output
-    assert "Binaries (6)" in result.output
+    assert "Binaries (7)" in result.output
     assert "Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)" in result.output
     assert "uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat" in result.output
-    assert "Findings (4)" in result.output
+    assert "Findings (5)" in result.output
     assert "no privacy manifest in Focus.app/Watch/FocusWatch.app covers it" in result.output
     assert "Focus.app/PrivacyInfo.xcprivacy does not declare it" in result.output
     assert "manifest-in-nested-resource-bundle: " in result.output
@@ -50,6 +50,12 @@ def test_scan_text_lists_app_components_and_manifests(ipa_file: Path) -> None:
     assert "source: https://developer.apple.com/support/third-party-SDK-requirements/" in (
         result.output
     )
+    assert "listed-sdk-manifest-in-nested-resource-bundle: " in result.output
+    assert (
+        "is 'Lottie' on Apple's list of SDKs that must ship a privacy manifest, and has none at "
+        "its root; a manifest sits in Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct"
+        ".framework/Lottie_Lottie.bundle/PrivacyInfo.xcprivacy"
+    ) in result.output
     assert "Warnings (3)" in result.output
 
 
@@ -59,8 +65,8 @@ def test_scan_json_is_the_inventory(xcarchive_dir: Path) -> None:
     data = json.loads(result.output)
     assert data["source"] == str(xcarchive_dir)
     assert data["app"]["build"] == "140"
-    assert len(data["components"]) == 10
-    assert len(data["findings"]) == 4
+    assert len(data["components"]) == 12
+    assert len(data["findings"]) == 5
 
 
 def test_scan_writes_to_output_file(app_bundle: Path, tmp_path: Path) -> None:

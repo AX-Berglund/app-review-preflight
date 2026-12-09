@@ -12,6 +12,9 @@ black box. The app is arranged so that each situation the checks distinguish occ
 - ``Net_-5D3F0A1C_PackageProduct.framework`` is a Swift package Xcode linked dynamically:
   it uses the disk-space category, and the package's manifest, which declares it, sits in
   ``Net_Net.bundle`` inside the framework rather than at the framework root.
+- ``Lottie_-7B2E0C4A91D35F68_PackageProduct.framework`` is a listed SDK linked the same way:
+  no manifest at the framework root, the package's manifest in ``Lottie_Lottie.bundle``
+  inside it, and no required-reason API use of its own.
 - ``Legacy.framework`` has no Info.plist and a truncated binary; ``libswiftCore.dylib`` is a
   truncated binary too. Both must become warnings, not failures.
 - ``FocusWidget.appex`` has a clean binary with nothing to report.
@@ -180,6 +183,29 @@ def build_app(root: Path) -> Path:
         plistlib.FMT_XML,
     )
     write_plist(net / "Net_Net.bundle" / "PrivacyInfo.xcprivacy", NET_MANIFEST, plistlib.FMT_XML)
+
+    # A listed SDK linked as a dynamic package product: the name the list knows is in front
+    # of the hash, and the only manifest is the package's, one level down.
+    lottie = app / "Frameworks" / "Lottie_-7B2E0C4A91D35F68_PackageProduct.framework"
+    write_plist(
+        lottie / "Info.plist",
+        {
+            "CFBundleIdentifier": "Lottie--7B2E0C4A91D35F68-PackageProduct",
+            "CFBundleShortVersionString": "4.5.2",
+        },
+        plistlib.FMT_BINARY,
+    )
+    (lottie / "Lottie_-7B2E0C4A91D35F68_PackageProduct").write_bytes(thin(imports=PLAIN_IMPORTS))
+    write_plist(
+        lottie / "Lottie_Lottie.bundle" / "Info.plist",
+        {"CFBundleIdentifier": "Lottie-Lottie-resources"},
+        plistlib.FMT_XML,
+    )
+    write_plist(
+        lottie / "Lottie_Lottie.bundle" / "PrivacyInfo.xcprivacy",
+        {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": []},
+        plistlib.FMT_XML,
+    )
 
     (app / "Frameworks" / "libswiftCore.dylib").write_bytes(TRUNCATED_MACHO)
 
