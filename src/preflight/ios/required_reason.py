@@ -6,6 +6,13 @@ manifest reporting the category with at least one approved reason. A framework's
 covers the framework's binary and nothing else; the app's manifest covers the app's own
 executable, including whatever static libraries were linked into it, and any bare dynamic
 library placed directly in the app bundle.
+
+Swift packages ship their manifest as a package resource, and Xcode copies it into a
+``<Package>_<Target>.bundle``: next to the app executable for a static product, inside the
+generated ``*_PackageProduct.framework`` for a dynamic one. Read literally, neither is the
+bundle root Apple names; read by intent, the declaration is there, one level down. Such a
+case is a finding of its own kind, so a rule can weigh it instead of this module deciding
+(decision 12 in ``docs/decisions.md``).
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from preflight.model import ApiUse, Component, Finding, FindingKind, PrivacyMani
 
 DATA_FILE = "required_reason_apis.yaml"
 KIND: FindingKind = "required-reason-api-undeclared"
+NESTED_KIND: FindingKind = "manifest-in-nested-resource-bundle"
 
 _BUNDLE_KINDS = {"app", "framework", "extension"}
 
@@ -78,7 +86,11 @@ def api_uses(imports: MachOImports) -> list[ApiUse]:
 
 
 def reconcile(components: list[Component]) -> list[Finding]:
-    """One finding per binary and category that no covering manifest declares with a reason."""
+    """One finding per binary and category that no covering manifest declares with a reason.
+
+    The finding is ``manifest-in-nested-resource-bundle`` when a resource bundle inside the
+    covering bundle declares the category, ``required-reason-api-undeclared`` otherwise.
+    """
     findings: list[Finding] = []
     for component in components:
         binary = component.binary
@@ -109,10 +121,16 @@ def reconcile(components: list[Component]) -> list[Finding]:
                 message += f"{manifest.path} declares it without a reason code"
             else:
                 message += f"{manifest.path} does not declare it"
-            message += _elsewhere(use.type, covering, components)
+            declared_in: list[str] = []
+            if covering is not None:
+                declared_in = _nested_declarations(use.type, covering, components)
+                if declared_in:
+                    noun = "a resource bundle" if len(declared_in) == 1 else "resource bundles"
+                    message += f"; declared in {', '.join(declared_in)}, {noun} nested in "
+                    message += covering.path
             findings.append(
                 Finding(
-                    kind=KIND,
+                    kind=NESTED_KIND if declared_in else KIND,
                     message=message,
                     component=component.path,
                     binary=binary.path,
@@ -120,6 +138,7 @@ def reconcile(components: list[Component]) -> list[Finding]:
                     symbols=symbols,
                     selectors=selectors,
                     manifest=manifest.path if manifest else None,
+                    declared_in=declared_in,
                     source=table().source,
                 )
             )
@@ -145,17 +164,16 @@ def _enclosing_bundle(path: str, components: list[Component]) -> Component | Non
     return max(enclosing, key=lambda c: len(c.path), default=None)
 
 
-def _elsewhere(category: str, covering: Component | None, components: list[Component]) -> str:
-    """Note a resource bundle inside the covering bundle that declares the category.
+def _nested_declarations(
+    category: str, covering: Component, components: list[Component]
+) -> list[str]:
+    """Manifests of resource bundles directly inside ``covering`` that declare ``category``.
 
-    Static SDKs ship their manifest that way. It is useful to know, and it is not what
-    Apple's rule asks for: the manifest has to sit in the bundle that includes the binary.
-    A resource bundle inside some other framework within ``covering`` belongs to that
-    framework and says nothing about this binary.
+    That is where Xcode puts a Swift package's manifest. A resource bundle inside some
+    other framework within ``covering`` belongs to that framework and says nothing about
+    this binary.
     """
-    if covering is None:
-        return ""
-    declared_in = [
+    return [
         c.privacy_manifest.path
         for c in components
         if c.kind == "resource_bundle"
@@ -163,12 +181,6 @@ def _elsewhere(category: str, covering: Component | None, components: list[Compo
         and _enclosing_bundle(c.path, components) is covering
         and category in _declared(c.privacy_manifest)
     ]
-    if not declared_in:
-        return ""
-    return (
-        f"; declared in {', '.join(declared_in)}, a resource bundle manifest, "
-        "which does not cover this binary"
-    )
 
 
 def _evidence(symbols: list[str], selectors: list[str]) -> str:

@@ -9,6 +9,9 @@ black box. The app is arranged so that each situation the checks distinguish occ
 - ``Analytics.framework`` uses the system-boot-time category and its own manifest declares
   it: covered.
 - ``Alamofire.framework`` is on Apple's SDK list and ships no manifest.
+- ``Net_-5D3F0A1C_PackageProduct.framework`` is a Swift package Xcode linked dynamically:
+  it uses the disk-space category, and the package's manifest, which declares it, sits in
+  ``Net_Net.bundle`` inside the framework rather than at the framework root.
 - ``Legacy.framework`` has no Info.plist and a truncated binary; ``libswiftCore.dylib`` is a
   truncated binary too. Both must become warnings, not failures.
 - ``FocusWidget.appex`` has a clean binary with nothing to report.
@@ -88,6 +91,17 @@ ANALYTICS_MANIFEST = {
 }
 
 
+NET_MANIFEST = {
+    "NSPrivacyTracking": False,
+    "NSPrivacyAccessedAPITypes": [
+        {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": ["E174.1"],
+        }
+    ],
+}
+
+
 def write_plist(path: Path, data: dict[str, object], fmt: plistlib.PlistFormat) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(plistlib.dumps(data, fmt=fmt))
@@ -98,6 +112,7 @@ def write_plist(path: Path, data: dict[str, object], fmt: plistlib.PlistFormat) 
 APP_IMPORTS = ["_objc_msgSend", "_OBJC_CLASS_$_NSUserDefaults", "_stat", "_fstat", "_malloc"]
 APP_SELECTORS = ["init", "viewDidLoad", "standardUserDefaults"]
 ANALYTICS_IMPORTS = ["_objc_msgSend", "_mach_absolute_time", "_dispatch_async"]
+NET_IMPORTS = ["_objc_msgSend", "_statfs", "_dispatch_async"]
 PLAIN_IMPORTS = ["_objc_msgSend", "_malloc", "_free"]
 
 TRUNCATED_MACHO = b"\xcf\xfa\xed\xfe"  # the right magic and nothing after it
@@ -133,6 +148,23 @@ def build_app(root: Path) -> Path:
         plistlib.FMT_BINARY,
     )
     (alamofire / "Alamofire").write_bytes(thin(imports=PLAIN_IMPORTS))
+
+    # A Swift package linked dynamically. Xcode names the framework after the product and a
+    # hash, and copies the package's resources, privacy manifest included, into a bundle
+    # inside it: the framework root has no manifest of its own.
+    net = app / "Frameworks" / "Net_-5D3F0A1C_PackageProduct.framework"
+    write_plist(
+        net / "Info.plist",
+        {"CFBundleIdentifier": "Net--5D3F0A1C-PackageProduct", "CFBundleShortVersionString": "1.0"},
+        plistlib.FMT_BINARY,
+    )
+    (net / "Net_-5D3F0A1C_PackageProduct").write_bytes(thin(imports=NET_IMPORTS))
+    write_plist(
+        net / "Net_Net.bundle" / "Info.plist",
+        {"CFBundleIdentifier": "Net-Net-resources"},
+        plistlib.FMT_XML,
+    )
+    write_plist(net / "Net_Net.bundle" / "PrivacyInfo.xcprivacy", NET_MANIFEST, plistlib.FMT_XML)
 
     (app / "Frameworks" / "libswiftCore.dylib").write_bytes(TRUNCATED_MACHO)
 

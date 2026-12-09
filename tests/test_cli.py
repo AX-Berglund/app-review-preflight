@@ -25,17 +25,21 @@ def test_scan_text_lists_app_components_and_manifests(ipa_file: Path) -> None:
     result = CliRunner().invoke(main, ["scan", str(ipa_file)])
     assert result.exit_code == 0, result.output
     assert "Focus Timer  com.example.focus  version 1.4.0 (140)" in result.output
-    assert "Components (7)" in result.output
+    assert "Components (9)" in result.output
     assert "Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]" in (
         result.output
     )
     assert "tracks via t.vendor.example" in result.output
     assert "NSCameraUsageDescription: Scan paper notes into tasks." in result.output
-    assert "Binaries (4)" in result.output
+    assert "Binaries (5)" in result.output
     assert "Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)" in result.output
     assert "uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat" in result.output
-    assert "Findings (2)" in result.output
+    assert "Findings (3)" in result.output
     assert "Focus.app/PrivacyInfo.xcprivacy does not declare it" in result.output
+    assert "manifest-in-nested-resource-bundle: " in result.output
+    assert "a resource bundle nested in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct" in (
+        result.output
+    )
     assert "source: https://developer.apple.com/support/third-party-SDK-requirements/" in (
         result.output
     )
@@ -48,8 +52,8 @@ def test_scan_json_is_the_inventory(xcarchive_dir: Path) -> None:
     data = json.loads(result.output)
     assert data["source"] == str(xcarchive_dir)
     assert data["app"]["build"] == "140"
-    assert len(data["components"]) == 7
-    assert len(data["findings"]) == 2
+    assert len(data["components"]) == 9
+    assert len(data["findings"]) == 3
 
 
 def test_scan_writes_to_output_file(app_bundle: Path, tmp_path: Path) -> None:

@@ -41,6 +41,8 @@ def test_every_embedded_bundle_becomes_a_component(app_bundle: Path) -> None:
         "Focus.app/Frameworks/Alamofire.framework",
         "Focus.app/Frameworks/Analytics.framework",
         "Focus.app/Frameworks/Legacy.framework",
+        "Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework",
+        "Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle",
         "Focus.app/Frameworks/libswiftCore.dylib",
         "Focus.app/PlugIns/FocusWidget.appex",
         "Focus.app/Crash_Crash.bundle",
@@ -130,10 +132,11 @@ def test_findings_name_the_undeclared_category_and_the_bare_listed_sdk(app_bundl
     findings = inventory_of(app_bundle).findings
     assert [f.kind for f in findings] == [
         "required-reason-api-undeclared",
+        "manifest-in-nested-resource-bundle",
         "listed-sdk-without-manifest",
     ]
 
-    timestamp, alamofire = findings
+    timestamp, nested, alamofire = findings
     assert timestamp.binary == "Focus.app/Focus"
     assert timestamp.category == "NSPrivacyAccessedAPICategoryFileTimestamp"
     assert timestamp.symbols == ["_fstat", "_stat"]
@@ -143,6 +146,14 @@ def test_findings_name_the_undeclared_category_and_the_bare_listed_sdk(app_bundl
     assert all(f.category != "NSPrivacyAccessedAPICategoryUserDefaults" for f in findings)
     # Analytics uses SystemBootTime and its own manifest declares it: covered.
     assert all("Analytics" not in f.component for f in findings)
+
+    # The dynamically linked package declares its disk-space use one level down.
+    assert nested.component == "Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework"
+    assert nested.category == "NSPrivacyAccessedAPICategoryDiskSpace"
+    assert nested.manifest is None
+    assert nested.declared_in == [
+        "Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle/PrivacyInfo.xcprivacy"
+    ]
 
     assert alamofire.component == "Focus.app/Frameworks/Alamofire.framework"
     assert alamofire.sdk == "Alamofire"
@@ -238,7 +249,7 @@ def test_ipa_with_two_apps_is_rejected(tmp_path: Path) -> None:
 def test_inventory_serialises_to_json(app_bundle: Path) -> None:
     data = json.loads(json.dumps(inventory_of(app_bundle).to_dict()))
     assert data["platform"] == "ios"
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["app"]["identifier"] == "com.example.focus"
     assert {c["kind"] for c in data["components"]} == {
         "app",
@@ -254,6 +265,9 @@ def test_inventory_serialises_to_json(app_bundle: Path) -> None:
     ]
     assert [f["kind"] for f in data["findings"]] == [
         "required-reason-api-undeclared",
+        "manifest-in-nested-resource-bundle",
         "listed-sdk-without-manifest",
     ]
-    assert data["findings"][1]["manifest"] is None
+    assert data["findings"][0]["declared_in"] == []
+    assert len(data["findings"][1]["declared_in"]) == 1
+    assert data["findings"][2]["manifest"] is None

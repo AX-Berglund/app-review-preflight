@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from preflight.ios.macho import MachOImports
-from preflight.ios.required_reason import KIND, api_uses, reconcile, table
+from preflight.ios.required_reason import KIND, NESTED_KIND, api_uses, reconcile, table
 from preflight.model import AccessedApi, ApiUse, Binary, Component, PrivacyManifest
 
 FILE_TIMESTAMP = "NSPrivacyAccessedAPICategoryFileTimestamp"
@@ -187,7 +187,7 @@ def test_a_shared_symbol_is_accounted_for_once_either_category_is_declared() -> 
     assert finding.symbols == ["_stat"]  # getattrlist is explained by the disk-space declaration
 
 
-def test_resource_bundle_manifest_is_mentioned_and_does_not_cover_the_executable() -> None:
+def test_static_package_manifest_next_to_the_executable_is_the_nested_kind() -> None:
     app = Component(
         kind="app",
         name="A.app",
@@ -204,12 +204,58 @@ def test_resource_bundle_manifest_is_mentioned_and_does_not_cover_the_executable
         ),
     )
     (finding,) = reconcile([app, sdk_resources])
+    assert finding.kind == NESTED_KIND
     assert finding.manifest == "A.app/PrivacyInfo.xcprivacy"
+    assert finding.declared_in == ["A.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy"]
     assert finding.message.endswith(
         "A.app/PrivacyInfo.xcprivacy does not declare it; declared in "
-        "A.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy, a resource bundle manifest, "
-        "which does not cover this binary"
+        "A.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in A.app"
     )
+
+
+def test_dynamic_package_product_with_the_manifest_one_level_down_is_the_nested_kind() -> None:
+    product = "A.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework"
+    framework = Component(
+        kind="framework",
+        name="Net_-5D3F0A1C_PackageProduct.framework",
+        path=product,
+        binary=binary(f"{product}/Net_-5D3F0A1C_PackageProduct", use(DISK_SPACE, "_statfs")),
+    )
+    resources = Component(
+        kind="resource_bundle",
+        name="Net_Net.bundle",
+        path=f"{product}/Net_Net.bundle",
+        privacy_manifest=manifest(
+            f"{product}/Net_Net.bundle/PrivacyInfo.xcprivacy", {DISK_SPACE: ["E174.1"]}
+        ),
+    )
+    (finding,) = reconcile([framework, resources])
+    assert finding.kind == NESTED_KIND
+    assert finding.manifest is None
+    assert finding.declared_in == [f"{product}/Net_Net.bundle/PrivacyInfo.xcprivacy"]
+    assert finding.message == (
+        f"{product}/Net_-5D3F0A1C_PackageProduct uses NSPrivacyAccessedAPICategoryDiskSpace "
+        f"(_statfs); no privacy manifest in {product} covers it; declared in "
+        f"{product}/Net_Net.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in {product}"
+    )
+
+
+def test_nested_declaration_without_a_reason_code_does_not_soften_the_finding() -> None:
+    app = Component(
+        kind="app",
+        name="A.app",
+        path="A.app",
+        binary=binary("A.app/A", use(DISK_SPACE, "_statfs")),
+    )
+    resources = Component(
+        kind="resource_bundle",
+        name="Sdk_Sdk.bundle",
+        path="A.app/Sdk_Sdk.bundle",
+        privacy_manifest=manifest("A.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy", {DISK_SPACE: []}),
+    )
+    (finding,) = reconcile([app, resources])
+    assert finding.kind == KIND
+    assert finding.declared_in == []
 
 
 def test_a_resource_bundle_inside_another_framework_says_nothing_about_the_app() -> None:
@@ -233,7 +279,8 @@ def test_a_resource_bundle_inside_another_framework_says_nothing_about_the_app()
         ),
     )
     (finding,) = reconcile([app, framework, nested])
-    assert finding.binary == "A.app/A"
+    assert (finding.kind, finding.binary) == (KIND, "A.app/A")
+    assert finding.declared_in == []
     assert finding.message.endswith("A.app/PrivacyInfo.xcprivacy does not declare it")
 
 
