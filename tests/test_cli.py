@@ -25,6 +25,8 @@ def test_scan_text_lists_app_components_and_manifests(ipa_file: Path) -> None:
     result = CliRunner().invoke(main, ["scan", str(ipa_file)])
     assert result.exit_code == 0, result.output
     assert "Focus Timer  com.example.focus  version 1.4.0 (140)" in result.output
+    assert "background modes remote-notification   ad network IDs 1" in result.output
+    assert "  URL schemes focus, focus-timer   queried schemes things" in result.output
     assert "Components (9)" in result.output
     assert "Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]" in (
         result.output
