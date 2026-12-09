@@ -25,7 +25,7 @@ from conftest import (
 from macho_builder import thin
 from preflight.diff import KINDS, Change, ChangeKind, DiffError, diff_inventories
 from preflight.ios import open_app_bundle, scan_bundle
-from preflight.model import Inventory
+from preflight.model import SCHEMA_VERSION, Inventory
 
 MAPS_MANIFEST = {
     "NSPrivacyTracking": False,
@@ -411,7 +411,7 @@ def test_the_sides_name_the_builds(app_bundle: Path, new_app: Path) -> None:
     assert (diff.old.name, diff.old.version, diff.old.build) == ("Focus Timer", "1.4.0", "140")
     assert (diff.new.name, diff.new.version, diff.new.build) == ("Focus Timer Pro", "1.5.0", "150")
     assert diff.old.identifier == diff.new.identifier == "com.example.focus"
-    assert diff.schema_version == 3
+    assert diff.schema_version == SCHEMA_VERSION
 
 
 def test_platforms_and_schema_versions_must_match(app_bundle: Path) -> None:
@@ -422,7 +422,7 @@ def test_platforms_and_schema_versions_must_match(app_bundle: Path) -> None:
         diff_inventories(old, android)
     older = copy.deepcopy(old)
     older.schema_version = 2
-    with pytest.raises(DiffError, match="schema versions 3 and 2"):
+    with pytest.raises(DiffError, match=f"schema versions {SCHEMA_VERSION} and 2"):
         diff_inventories(old, older)
 
 

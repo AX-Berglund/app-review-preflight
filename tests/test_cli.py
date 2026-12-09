@@ -7,6 +7,7 @@ from click.testing import CliRunner
 
 from preflight import __version__
 from preflight.cli import main
+from preflight.model import SCHEMA_VERSION
 from test_diff import build_new_app
 
 
@@ -144,7 +145,7 @@ def test_diff_json_is_the_diff(app_bundle: Path, tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
     assert data["platform"] == "ios"
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == SCHEMA_VERSION
     assert (data["old"]["source"], data["new"]["source"]) == (str(app_bundle), str(new_app))
     assert data["changes"][0] == {
         "kind": "identity",
@@ -216,8 +217,8 @@ def test_diff_rejects_inputs_it_cannot_compare(app_bundle: Path, tmp_path: Path)
     older = tmp_path / "older.json"
     older.write_text(json.dumps({**data, "schema_version": 2}))
     assert (
-        "older.json: written with schema version 2; this version of preflight reads version 3 only"
-        in run(older, app_bundle)
+        "older.json: written with schema version 2; this version of preflight reads version "
+        f"{SCHEMA_VERSION} only" in run(older, app_bundle)
     )
 
     android = tmp_path / "android.json"
