@@ -201,3 +201,34 @@ page says so.
 **Reopen if** decision 12 reopens: the two nested kinds stand or fall together. Also if Xcode
 changes the product naming (the `_PackageProduct` suffix, the signed hexadecimal hash), which
 the matcher reads literally.
+
+## 14. A saved inventory is read at its own schema version only
+
+*Added 9 December 2026, with the release diff.*
+
+**Decision.** `preflight diff` accepts a JSON inventory written by `scan --format json` in
+place of an artefact, and reads it only when its `schema_version` is the one this version
+of preflight writes. Any other version is refused with a message naming both versions and
+the remedy: scan the artefact again, or diff with the preflight that wrote the file.
+Nothing is upgraded in place.
+
+**Alternatives.** Upgrade an older inventory on load, filling the fields a later schema
+added with their defaults: every bump so far has been additive, so the structure converts
+cleanly. Or accept any two inventories of the same version, so two old files stay
+comparable under a newer tool.
+
+**Why.** A diff is a statement about two builds. An inventory written by an older
+preflight records what that scanner could see, and a later schema exists because the
+scanner learned to see more: version 2 added the binary scan and the findings, version 3 a
+finding kind, version 4 the embedded app as a component kind, version 5 another finding
+kind. Filling the gap with defaults would make the diff report the tool's growth as
+the app's change: every finding the old scanner could not produce would appear in the new
+build, and nothing in the output would let a reviewer tell that from a regression.
+Refusing is the one answer that is never wrong, and its cost is small while the schema
+moves often: the artefacts a team ships are kept anyway, and the preflight that wrote a
+file still runs. Comparing two equal older versions is sound in principle but needs the
+newer code to carry a reader for each past schema, which no one has asked for.
+
+**Reopen if** users hold inventories of builds whose artefacts are gone and need them
+diffed. The answer is then an explicit conversion that also drops the change kinds the
+older schema could not carry and says so in the output, not a silent fill.

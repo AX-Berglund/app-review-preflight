@@ -1,7 +1,11 @@
-"""Human-readable rendering of an inventory. JSON is ``Inventory.to_dict`` and nothing else."""
+"""Human-readable rendering of an inventory and of a diff.
+
+JSON is ``Inventory.to_dict`` and ``Diff.to_dict``, nothing else.
+"""
 
 from __future__ import annotations
 
+from preflight.diff import KINDS, Change, ChangeKind, Diff, Side
 from preflight.model import Binary, Inventory, PrivacyManifest
 
 
@@ -99,3 +103,145 @@ def _manifest_lines(path: str, manifest: PrivacyManifest) -> list[str]:
 
 def _tri(value: bool | None) -> str:
     return "undeclared" if value is None else ("yes" if value else "no")
+
+
+_HEADINGS: dict[ChangeKind, str] = {
+    "identity": "Identity",
+    "build-environment": "Build environment",
+    "purpose-strings": "Purpose strings",
+    "permissions": "Permissions",
+    "background-modes": "Background modes",
+    "url-schemes": "URL schemes",
+    "queried-schemes": "Queried URL schemes",
+    "ad-networks": "Ad networks",
+    "encryption": "Encryption",
+    "components": "Components",
+    "privacy-manifests": "Privacy manifests",
+    "tracking": "Tracking",
+    "collected-data": "Collected data types",
+    "accessed-apis": "Accessed API categories",
+    "findings": "Findings",
+}
+
+
+def render_diff_text(diff: Diff) -> str:
+    """One section per change kind that has changes, in the order ``KINDS`` fixes."""
+    old, new = diff.old, diff.new
+    lines = [
+        f"{new.name or old.name or '?'}  {new.identifier or old.identifier or '?'}  "
+        f"{_release(old)} -> {_release(new)}",
+        f"  old  {old.source}",
+        f"  new  {new.source}",
+    ]
+    if not diff.changes:
+        lines.append("  no changes")
+        return "\n".join(lines) + "\n"
+    lines.append(f"  {len(diff.changes)} change(s)")
+    for kind in KINDS:
+        changes = [c for c in diff.changes if c.kind == kind]
+        if not changes:
+            continue
+        lines.append("")
+        lines.append(_HEADINGS[kind])
+        lines.extend(f"  {_change_line(change)}" for change in changes)
+    return "\n".join(lines) + "\n"
+
+
+def _release(side: Side) -> str:
+    return f"{side.version or '?'} ({side.build or '?'})"
+
+
+def _change_line(change: Change) -> str:
+    op = f"{change.op:<8}"
+    where = f"{change.component}  " if change.component else ""
+    match change.kind:
+        case "encryption":
+            return (
+                f"{change.key}: {_tri(_as_bool(change.before))} -> {_tri(_as_bool(change.after))}"
+            )
+        case "identity" | "build-environment" | "ad-networks":
+            return f"{change.key}: {_plain(change.before)} -> {_plain(change.after)}"
+        case "purpose-strings":
+            if change.op == "changed":
+                return f"{op} {change.key}: {_plain(change.before)} -> {_plain(change.after)}"
+            text = change.before if change.op == "removed" else change.after
+            return f"{op} {change.key}: {_plain(text)}"
+        case "permissions" | "background-modes" | "url-schemes" | "queried-schemes":
+            return f"{op} {change.key}"
+        case "components":
+            return f"{op} {_component_line(change)}"
+        case "privacy-manifests":
+            return f"{op} {change.key}"
+        case "tracking":
+            if change.key == "tracking":
+                return (
+                    f"{where}tracking: {_tri(_as_bool(change.before))} -> "
+                    f"{_tri(_as_bool(change.after))}"
+                )
+            return f"{where}{change.op} domain {change.key}"
+        case "collected-data":
+            return f"{where}{change.op} {_data_type_line(change)}"
+        case "accessed-apis":
+            return f"{where}{change.op} {_accessed_api_line(change)}"
+        case "findings":
+            finding = change.after if change.op == "added" else change.before
+            verb = "appeared" if change.op == "added" else "resolved"
+            message = finding.get("message", "") if isinstance(finding, dict) else ""
+            return f"{verb}  {change.key}: {message}"
+    return f"{op} {change.key}"  # pragma: no cover - every kind is matched above
+
+
+def _component_line(change: Change) -> str:
+    before = change.before if isinstance(change.before, dict) else {}
+    after = change.after if isinstance(change.after, dict) else {}
+    if change.op == "changed":
+        parts = [
+            f"{field} {_plain(before.get(field))} -> {_plain(after.get(field))}"
+            for field in ("identifier", "version")
+            if before.get(field) != after.get(field)
+        ]
+        return f"{change.key}: {', '.join(parts)}"
+    summary = after if change.op == "added" else before
+    return (
+        f"{_plain(summary.get('kind'))}  {change.key}  {_plain(summary.get('identifier'))}  "
+        f"{_plain(summary.get('version'))}"
+    )
+
+
+def _data_type_line(change: Change) -> str:
+    before = change.before if isinstance(change.before, dict) else {}
+    after = change.after if isinstance(change.after, dict) else {}
+    if change.op == "changed":
+        parts = []
+        for flag in ("linked", "tracking"):
+            was, now = _as_bool(before.get(flag)), _as_bool(after.get(flag))
+            if was != now:
+                parts.append(f"{flag} {_tri(was)} -> {_tri(now)}")
+        if before.get("purposes") != after.get("purposes"):
+            parts.append(
+                f"purposes {_joined(before.get('purposes'))} -> {_joined(after.get('purposes'))}"
+            )
+        return f"{change.key}: {'; '.join(parts)}"
+    item = after if change.op == "added" else before
+    flags = [flag for flag in ("linked", "tracking") if item.get(flag)]
+    suffix = f" ({', '.join(flags)})" if flags else ""
+    return f"{change.key}{suffix}: {_joined(item.get('purposes')) or 'no purpose given'}"
+
+
+def _accessed_api_line(change: Change) -> str:
+    if change.op == "changed":
+        return f"{change.key}: {_joined(change.before)} -> {_joined(change.after)}"
+    reasons = change.after if change.op == "added" else change.before
+    return f"{change.key}: {_joined(reasons) or 'no reason given'}"
+
+
+def _plain(value: object) -> str:
+    return "?" if value is None else str(value)
+
+
+def _as_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _joined(value: object) -> str:
+    return ", ".join(str(item) for item in value) if isinstance(value, list) else ""
