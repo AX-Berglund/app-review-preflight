@@ -13,8 +13,9 @@ def render_text(inventory: Inventory) -> str:
         f"  platform {inventory.platform}   min OS {app.minimum_os or '?'}   "
         f"SDK {app.sdk or '?'}   Xcode {app.toolchain or '?'}",
         f"  purpose strings {len(app.purpose_strings)}   background modes "
-        f"{', '.join(app.background_modes) or 'none'}   URL schemes "
-        f"{', '.join(app.url_schemes) or 'none'}   ad network IDs {app.ad_network_ids}",
+        f"{', '.join(app.background_modes) or 'none'}   ad network IDs {app.ad_network_ids}",
+        f"  URL schemes {', '.join(app.url_schemes) or 'none'}   "
+        f"queried schemes {', '.join(app.queried_schemes) or 'none'}",
         f"  non-exempt encryption {_tri(app.uses_non_exempt_encryption)}",
     ]
     if app.purpose_strings:
