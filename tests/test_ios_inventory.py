@@ -45,9 +45,17 @@ def test_every_embedded_bundle_becomes_a_component(app_bundle: Path) -> None:
         "Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle",
         "Focus.app/Frameworks/libswiftCore.dylib",
         "Focus.app/PlugIns/FocusWidget.appex",
+        "Focus.app/Watch/FocusWatch.app",
         "Focus.app/Crash_Crash.bundle",
     }
     assert by_path["Focus.app"].kind == "app"
+    watch = by_path["Focus.app/Watch/FocusWatch.app"]
+    assert (watch.kind, watch.identifier, watch.version) == (
+        "embedded_app",
+        "com.example.focus.watchkitapp",
+        "1.4.0",
+    )
+    assert inventory.components[1] is watch  # right after the app it is embedded in
     analytics = by_path["Focus.app/Frameworks/Analytics.framework"]
     assert (analytics.kind, analytics.identifier, analytics.version) == (
         "framework",
@@ -82,6 +90,7 @@ def test_privacy_manifests_are_parsed_per_component(app_bundle: Path) -> None:
 
     assert by_path["Focus.app/Crash_Crash.bundle"].privacy_manifest is not None
     assert by_path["Focus.app/PlugIns/FocusWidget.appex"].privacy_manifest is None
+    assert by_path["Focus.app/Watch/FocusWatch.app"].privacy_manifest is None
     assert by_path["Focus.app/Frameworks/libswiftCore.dylib"].privacy_manifest is None
 
 
@@ -103,6 +112,9 @@ def test_every_executable_is_read_and_bundles_without_code_have_no_binary(
 
     widget = by_path["Focus.app/PlugIns/FocusWidget.appex"].binary
     assert widget is not None and widget.path.endswith("FocusWidget.appex/FocusWidget")
+
+    watch = by_path["Focus.app/Watch/FocusWatch.app"].binary
+    assert watch is not None and watch.path == "Focus.app/Watch/FocusWatch.app/FocusWatch"
 
     assert by_path["Focus.app/Crash_Crash.bundle"].binary is None  # resources only
     assert by_path["Focus.app/Frameworks/Legacy.framework"].binary is None  # unreadable
@@ -132,18 +144,26 @@ def test_findings_name_the_undeclared_category_and_the_bare_listed_sdk(app_bundl
     findings = inventory_of(app_bundle).findings
     assert [f.kind for f in findings] == [
         "required-reason-api-undeclared",
+        "required-reason-api-undeclared",
         "manifest-in-nested-resource-bundle",
         "listed-sdk-without-manifest",
     ]
 
-    timestamp, nested, alamofire = findings
+    timestamp, watch, nested, alamofire = findings
     assert timestamp.binary == "Focus.app/Focus"
     assert timestamp.category == "NSPrivacyAccessedAPICategoryFileTimestamp"
     assert timestamp.symbols == ["_fstat", "_stat"]
     assert timestamp.manifest == "Focus.app/PrivacyInfo.xcprivacy"
     assert timestamp.source.startswith("https://developer.apple.com/documentation/")
-    # UserDefaults is used too, and declared with CA92.1: no finding for it.
-    assert all(f.category != "NSPrivacyAccessedAPICategoryUserDefaults" for f in findings)
+    # The app uses UserDefaults too, declared with CA92.1: no finding for its binary.
+    assert all(f.binary != "Focus.app/Focus" or f.category != watch.category for f in findings)
+
+    # The watch app uses UserDefaults as well, and the phone app's declaration is not its own.
+    assert watch.component == "Focus.app/Watch/FocusWatch.app"
+    assert watch.binary == "Focus.app/Watch/FocusWatch.app/FocusWatch"
+    assert watch.category == "NSPrivacyAccessedAPICategoryUserDefaults"
+    assert watch.manifest is None
+    assert watch.message.endswith("no privacy manifest in Focus.app/Watch/FocusWatch.app covers it")
     # Analytics uses SystemBootTime and its own manifest declares it: covered.
     assert all("Analytics" not in f.component for f in findings)
 
@@ -249,10 +269,11 @@ def test_ipa_with_two_apps_is_rejected(tmp_path: Path) -> None:
 def test_inventory_serialises_to_json(app_bundle: Path) -> None:
     data = json.loads(json.dumps(inventory_of(app_bundle).to_dict()))
     assert data["platform"] == "ios"
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["app"]["identifier"] == "com.example.focus"
     assert {c["kind"] for c in data["components"]} == {
         "app",
+        "embedded_app",
         "framework",
         "dylib",
         "extension",
@@ -265,9 +286,10 @@ def test_inventory_serialises_to_json(app_bundle: Path) -> None:
     ]
     assert [f["kind"] for f in data["findings"]] == [
         "required-reason-api-undeclared",
+        "required-reason-api-undeclared",
         "manifest-in-nested-resource-bundle",
         "listed-sdk-without-manifest",
     ]
     assert data["findings"][0]["declared_in"] == []
-    assert len(data["findings"][1]["declared_in"]) == 1
-    assert data["findings"][2]["manifest"] is None
+    assert len(data["findings"][2]["declared_in"]) == 1
+    assert data["findings"][3]["manifest"] is None

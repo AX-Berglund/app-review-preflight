@@ -15,6 +15,8 @@ black box. The app is arranged so that each situation the checks distinguish occ
 - ``Legacy.framework`` has no Info.plist and a truncated binary; ``libswiftCore.dylib`` is a
   truncated binary too. Both must become warnings, not failures.
 - ``FocusWidget.appex`` has a clean binary with nothing to report.
+- ``Watch/FocusWatch.app`` is the embedded watchOS app: no manifest of its own, and a binary
+  that uses the user-defaults category. The phone app's declaration does not speak for it.
 - ``Crash_Crash.bundle`` is a resource bundle with a manifest and no code.
 """
 
@@ -46,6 +48,18 @@ APP_INFO = {
     "CFBundleURLTypes": [{"CFBundleURLSchemes": ["focus", "focus-timer"]}],
     "LSApplicationQueriesSchemes": ["things"],
     "SKAdNetworkItems": [{"SKAdNetworkIdentifier": "cstr6suwn9.skadnetwork"}],
+}
+
+WATCH_INFO = {
+    "CFBundleIdentifier": "com.example.focus.watchkitapp",
+    "CFBundleExecutable": "FocusWatch",
+    "CFBundleName": "FocusWatch",
+    "CFBundleShortVersionString": "1.4.0",
+    "CFBundleVersion": "140",
+    "MinimumOSVersion": "9.0",
+    "DTSDKName": "watchos26.0",
+    "WKApplication": True,
+    "NSMotionUsageDescription": "Count focus sessions by wrist movement.",
 }
 
 APP_MANIFEST = {
@@ -113,6 +127,7 @@ APP_IMPORTS = ["_objc_msgSend", "_OBJC_CLASS_$_NSUserDefaults", "_stat", "_fstat
 APP_SELECTORS = ["init", "viewDidLoad", "standardUserDefaults"]
 ANALYTICS_IMPORTS = ["_objc_msgSend", "_mach_absolute_time", "_dispatch_async"]
 NET_IMPORTS = ["_objc_msgSend", "_statfs", "_dispatch_async"]
+WATCH_IMPORTS = ["_objc_msgSend", "_OBJC_CLASS_$_NSUserDefaults", "_malloc"]
 PLAIN_IMPORTS = ["_objc_msgSend", "_malloc", "_free"]
 
 TRUNCATED_MACHO = b"\xcf\xfa\xed\xfe"  # the right magic and nothing after it
@@ -179,6 +194,12 @@ def build_app(root: Path) -> Path:
         plistlib.FMT_XML,
     )
     (widget / "FocusWidget").write_bytes(thin(imports=PLAIN_IMPORTS))
+
+    # The watchOS app Xcode embeds under Watch/: an app of its own, with its own (here
+    # absent) privacy manifest, whose executable the phone app's manifest does not cover.
+    watch = app / "Watch" / "FocusWatch.app"
+    write_plist(watch / "Info.plist", WATCH_INFO, plistlib.FMT_BINARY)
+    (watch / "FocusWatch").write_bytes(thin(imports=WATCH_IMPORTS))
 
     # Static SDKs distributed via SwiftPM ship their manifest in a resource bundle.
     crash = app / "Crash_Crash.bundle"

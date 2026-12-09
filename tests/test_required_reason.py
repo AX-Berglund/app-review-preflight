@@ -169,6 +169,52 @@ def test_bare_dylib_is_covered_by_the_nearest_enclosing_bundle() -> None:
     assert finding.manifest == "A.app/PlugIns/W.appex/PrivacyInfo.xcprivacy"
 
 
+def test_an_embedded_app_is_covered_by_its_own_manifest_and_covers_what_sits_in_it() -> None:
+    app = Component(
+        kind="app",
+        name="A.app",
+        path="A.app",
+        privacy_manifest=manifest(
+            "A.app/PrivacyInfo.xcprivacy", {USER_DEFAULTS: ["CA92.1"], BOOT_TIME: ["35F9.1"]}
+        ),
+    )
+    watch = Component(
+        kind="embedded_app",
+        name="W.app",
+        path="A.app/Watch/W.app",
+        binary=binary("A.app/Watch/W.app/W", use(USER_DEFAULTS, "_OBJC_CLASS_$_NSUserDefaults")),
+    )
+    in_watch = Component(
+        kind="dylib",
+        name="libx.dylib",
+        path="A.app/Watch/W.app/Frameworks/libx.dylib",
+        binary=binary(
+            "A.app/Watch/W.app/Frameworks/libx.dylib", use(BOOT_TIME, "_mach_absolute_time")
+        ),
+    )
+    resources = Component(
+        kind="resource_bundle",
+        name="Sdk_Sdk.bundle",
+        path="A.app/Watch/W.app/Sdk_Sdk.bundle",
+        privacy_manifest=manifest(
+            "A.app/Watch/W.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy", {BOOT_TIME: ["35F9.1"]}
+        ),
+    )
+    executable, dylib = reconcile([app, watch, in_watch, resources])
+    # The phone app declares both categories; neither declaration is the watch app's.
+    assert (executable.kind, executable.component, executable.manifest) == (
+        KIND,
+        "A.app/Watch/W.app",
+        None,
+    )
+    assert executable.message.endswith("no privacy manifest in A.app/Watch/W.app covers it")
+    # The dylib is covered by the watch app, and the bundle nested in the watch app speaks
+    # for it, not the one nested in the phone app.
+    assert (dylib.kind, dylib.component) == (NESTED_KIND, "A.app/Watch/W.app/Frameworks/libx.dylib")
+    assert dylib.declared_in == ["A.app/Watch/W.app/Sdk_Sdk.bundle/PrivacyInfo.xcprivacy"]
+    assert dylib.message.endswith("a resource bundle nested in A.app/Watch/W.app")
+
+
 def test_a_shared_symbol_is_accounted_for_once_either_category_is_declared() -> None:
     def app(*uses: ApiUse) -> Component:
         return Component(
