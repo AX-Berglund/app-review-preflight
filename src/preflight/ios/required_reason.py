@@ -136,9 +136,12 @@ def _covering_bundle(component: Component, components: list[Component]) -> Compo
     """The bundle whose manifest must report the component's API use."""
     if component.kind != "dylib":
         return component
-    enclosing = [
-        c for c in components if c.kind in _BUNDLE_KINDS and component.path.startswith(c.path + "/")
-    ]
+    return _enclosing_bundle(component.path, components)
+
+
+def _enclosing_bundle(path: str, components: list[Component]) -> Component | None:
+    """The innermost app, framework or extension that ``path`` sits in."""
+    enclosing = [c for c in components if c.kind in _BUNDLE_KINDS and path.startswith(c.path + "/")]
     return max(enclosing, key=lambda c: len(c.path), default=None)
 
 
@@ -147,6 +150,8 @@ def _elsewhere(category: str, covering: Component | None, components: list[Compo
 
     Static SDKs ship their manifest that way. It is useful to know, and it is not what
     Apple's rule asks for: the manifest has to sit in the bundle that includes the binary.
+    A resource bundle inside some other framework within ``covering`` belongs to that
+    framework and says nothing about this binary.
     """
     if covering is None:
         return ""
@@ -155,7 +160,7 @@ def _elsewhere(category: str, covering: Component | None, components: list[Compo
         for c in components
         if c.kind == "resource_bundle"
         and c.privacy_manifest is not None
-        and c.path.startswith(covering.path + "/")
+        and _enclosing_bundle(c.path, components) is covering
         and category in _declared(c.privacy_manifest)
     ]
     if not declared_in:

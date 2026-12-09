@@ -212,6 +212,31 @@ def test_resource_bundle_manifest_is_mentioned_and_does_not_cover_the_executable
     )
 
 
+def test_a_resource_bundle_inside_another_framework_says_nothing_about_the_app() -> None:
+    app = Component(
+        kind="app",
+        name="A.app",
+        path="A.app",
+        privacy_manifest=manifest("A.app/PrivacyInfo.xcprivacy", {}),
+        binary=binary("A.app/A", use(BOOT_TIME, "_mach_absolute_time")),
+    )
+    framework = Component(
+        kind="framework", name="Net.framework", path="A.app/Frameworks/Net.framework"
+    )
+    nested = Component(
+        kind="resource_bundle",
+        name="Net_Net.bundle",
+        path="A.app/Frameworks/Net.framework/Net_Net.bundle",
+        privacy_manifest=manifest(
+            "A.app/Frameworks/Net.framework/Net_Net.bundle/PrivacyInfo.xcprivacy",
+            {BOOT_TIME: ["35F9.1"]},
+        ),
+    )
+    (finding,) = reconcile([app, framework, nested])
+    assert finding.binary == "A.app/A"
+    assert finding.message.endswith("A.app/PrivacyInfo.xcprivacy does not declare it")
+
+
 def test_components_without_a_binary_or_without_api_use_yield_nothing() -> None:
     components = [
         Component(kind="app", name="A.app", path="A.app"),
