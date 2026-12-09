@@ -5,7 +5,9 @@ in an app that uses a required-reason API, the bundle that includes it needs a p
 manifest reporting the category with at least one approved reason. A framework's manifest
 covers the framework's binary and nothing else; the app's manifest covers the app's own
 executable, including whatever static libraries were linked into it, and any bare dynamic
-library placed directly in the app bundle.
+library placed directly in the app bundle. An app embedded in the app (a watchOS app, an
+App Clip) is a bundle of its own in the same sense: its manifest covers its executable and
+what sits directly in it, and the containing app's manifest does not.
 
 Swift packages ship their manifest as a package resource, and Xcode copies it into a
 ``<Package>_<Target>.bundle``: next to the app executable for a static product, inside the
@@ -28,7 +30,7 @@ DATA_FILE = "required_reason_apis.yaml"
 KIND: FindingKind = "required-reason-api-undeclared"
 NESTED_KIND: FindingKind = "manifest-in-nested-resource-bundle"
 
-_BUNDLE_KINDS = {"app", "framework", "extension"}
+_BUNDLE_KINDS = {"app", "embedded_app", "framework", "extension"}
 
 
 @dataclass(frozen=True)
@@ -159,7 +161,7 @@ def _covering_bundle(component: Component, components: list[Component]) -> Compo
 
 
 def _enclosing_bundle(path: str, components: list[Component]) -> Component | None:
-    """The innermost app, framework or extension that ``path`` sits in."""
+    """The innermost app, embedded app, framework or extension that ``path`` sits in."""
     enclosing = [c for c in components if c.kind in _BUNDLE_KINDS and path.startswith(c.path + "/")]
     return max(enclosing, key=lambda c: len(c.path), default=None)
 

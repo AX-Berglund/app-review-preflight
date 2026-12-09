@@ -1,8 +1,9 @@
 """Build an :class:`~preflight.model.Inventory` from an iOS application bundle.
 
 Everything here is read from the bundle as shipped: ``Info.plist`` files and
-``PrivacyInfo.xcprivacy`` manifests of the app, its embedded frameworks, app extensions
-and resource bundles, and the imported symbols of every executable among them. Static
+``PrivacyInfo.xcprivacy`` manifests of the app, any app embedded in it (a watchOS app, an
+App Clip), its embedded frameworks, app extensions and resource bundles, and the imported
+symbols of every executable among them. Static
 libraries linked into the main executable leave no bundle behind, but their imports end up
 in the executable's symbol table, which is how their required-reason API use surfaces.
 Privacy manifests of static SDKs distributed through Swift Package Manager usually travel
@@ -33,9 +34,12 @@ INFO_PLIST = "Info.plist"
 PRIVACY_MANIFEST = "PrivacyInfo.xcprivacy"
 EXECUTABLE_KEY = "CFBundleExecutable"
 
-_WITH_EXECUTABLE: frozenset[ComponentKind] = frozenset({"app", "framework", "extension"})
+_WITH_EXECUTABLE: frozenset[ComponentKind] = frozenset(
+    {"app", "embedded_app", "framework", "extension"}
+)
 
 _NESTED: tuple[tuple[str, ComponentKind], ...] = (
+    ("*.app", "embedded_app"),
     ("*.framework", "framework"),
     ("*.dylib", "dylib"),
     ("*.appex", "extension"),

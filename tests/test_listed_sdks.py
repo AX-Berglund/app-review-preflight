@@ -55,6 +55,7 @@ def test_unlisted_frameworks_and_other_component_kinds_are_ignored() -> None:
     components = [
         component("Analytics.framework"),
         component("Flutter.app", kind="app"),
+        component("Alamofire.app", kind="embedded_app"),
         component("Alamofire_Alamofire.bundle", kind="resource_bundle"),
         component("libAlamofire.dylib", kind="dylib"),
     ]

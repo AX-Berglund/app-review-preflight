@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 Platform = Literal["ios", "android"]
 
-ComponentKind = Literal["app", "framework", "dylib", "extension", "resource_bundle"]
+ComponentKind = Literal["app", "embedded_app", "framework", "dylib", "extension", "resource_bundle"]
 
 FindingKind = Literal[
     "required-reason-api-undeclared",
@@ -22,7 +22,8 @@ FindingKind = Literal[
 
 # 2: components gained `binary`, the inventory gained `findings`.
 # 3: findings gained `declared_in` and the kind `manifest-in-nested-resource-bundle`.
-SCHEMA_VERSION = 3
+# 4: the component kind `embedded_app`, an app bundle nested in the app (watchOS app, App Clip).
+SCHEMA_VERSION = 4
 
 
 @dataclass(kw_only=True)
@@ -76,7 +77,12 @@ class Binary:
 
 @dataclass(kw_only=True)
 class Component:
-    """A bundle inside the artefact: the app itself, an embedded framework, an extension."""
+    """A bundle inside the artefact: the app itself, an embedded framework, an extension.
+
+    An ``embedded_app`` is a second app bundle nested in the first, a watchOS app under
+    ``Watch/`` or an App Clip under ``AppClips/``: it has its own identity, executable and
+    manifest, and the rules must be able to tell it from the app the artefact is for.
+    """
 
     kind: ComponentKind
     name: str
