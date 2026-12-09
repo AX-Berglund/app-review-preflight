@@ -57,6 +57,14 @@ data with its source URL and the date it was last compared with the page:
 - *Listed SDKs.* An embedded framework named after one of the 86 SDKs that Apple requires
   to ship a privacy manifest, shipped without one.
 
+One grading inside the first check. A Swift package ships its privacy manifest as a package
+resource, and Xcode copies it into a `<Package>_<Target>.bundle`: next to the app executable
+for a static product, inside the generated `*_PackageProduct.framework` for a dynamic one.
+When that nested manifest is the only place a used category is declared, the finding is
+`manifest-in-nested-resource-bundle` rather than an undeclared use. The declaration exists,
+one level below where Apple's text places it; what App Store Connect makes of that is for a
+rule to weigh ([decision 12](docs/decisions.md)).
+
 A finding is a fact with a citation, not a verdict. The rules, the release diff and the
 intake pack will run on this fact base.
 
@@ -73,22 +81,28 @@ Focus Timer  com.example.focus  version 1.4.0 (140)
   platform ios   min OS 16.0   SDK iphoneos26.0   Xcode 2600
   ...
 
-Components (7)
+Components (9)
   app              Focus.app  com.example.focus  1.4.0  [manifest]
   framework        Focus.app/Frameworks/Alamofire.framework  org.alamofire.Alamofire  5.10.2  [no manifest]
   framework        Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]
+  framework        Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework  Net--5D3F0A1C-PackageProduct  1.0  [no manifest]
   ...
+  resource_bundle  Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle  Net-Net-resources  ?  [manifest]
 
-Binaries (4)
+Binaries (5)
   Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)
       uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat
       uses NSPrivacyAccessedAPICategoryUserDefaults via _OBJC_CLASS_$_NSUserDefaults
   Focus.app/Frameworks/Analytics.framework/Analytics: arm64; 3 imported symbol(s), 0 selector(s)
       uses NSPrivacyAccessedAPICategorySystemBootTime via _mach_absolute_time
+  Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_-5D3F0A1C_PackageProduct: arm64; 3 imported symbol(s), 0 selector(s)
+      uses NSPrivacyAccessedAPICategoryDiskSpace via _statfs
   ...
 
-Findings (2)
+Findings (3)
   required-reason-api-undeclared: Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
+      source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
+  manifest-in-nested-resource-bundle: Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_-5D3F0A1C_PackageProduct uses NSPrivacyAccessedAPICategoryDiskSpace (_statfs); no privacy manifest in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework covers it; declared in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework
       source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
   listed-sdk-without-manifest: Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none
       source: https://developer.apple.com/support/third-party-SDK-requirements/
@@ -100,9 +114,10 @@ Warnings (3)
 ```
 
 The app's user-defaults use is declared with `CA92.1`, so it produces no finding; the
-Analytics framework declares its own boot-time use, so neither does that. The JSON output
-carries the same findings as a `findings` list and the per-component `binary` block
-(schema version 2).
+Analytics framework declares its own boot-time use, so neither does that. The dynamically
+linked package declares its disk-space use in the bundle Xcode nested inside its framework,
+which is the lower-grade finding. The JSON output carries the same findings as a `findings`
+list and the per-component `binary` block (schema version 3).
 
 **What the scan cannot see.** A symbol table shows that a binary imports `stat`, not which
 code calls it: a static library linked into the app surfaces here as the app executable's
@@ -110,9 +125,9 @@ own use, which is also where Apple expects the declaration, but the SDK is not n
 API reached without an import or a selector string, such as a name assembled at runtime for
 `dlsym` or `NSSelectorFromString`, leaves no trace. Whether a declared reason code is the
 right one is a judgment the tool does not make. SDK signatures, the second half of Apple's
-listed-SDK requirement, are not checked. And a privacy manifest inside a resource bundle,
-which is how static SDKs ship theirs, is mentioned in a finding but does not count as
-covering the executable; that is the position the check takes, and the one to argue with.
+listed-SDK requirement, are not checked. And whether a privacy manifest in a nested
+resource bundle satisfies App Store Connect is not something the scan can know; it reports
+the layout as its own kind of finding and leaves the weighing to the rules.
 
 ## Development
 
