@@ -167,7 +167,7 @@ class Inventory:
         """Rebuild an inventory from :meth:`to_dict` output, such as a saved JSON scan.
 
         Reads this version's schema and no other: an inventory written at a different
-        ``schema_version`` is refused, not upgraded in place (decision 13 in
+        ``schema_version`` is refused, not upgraded in place (decision 14 in
         ``docs/decisions.md``). Values are taken as written; a field of the wrong type
         falls back to its default the way an unexpected plist value does in the scan.
         """

@@ -70,8 +70,8 @@ the same way: a listed framework whose only manifest is in such a nested bundle 
 `listed-sdk-manifest-in-nested-resource-bundle`, not a framework shipped without one
 ([decision 13](docs/decisions.md)).
 
-A finding is a fact with a citation, not a verdict. The rules, the release diff and the
-intake pack will run on this fact base.
+A finding is a fact with a citation, not a verdict. The release diff below already runs
+on this fact base; the rule pack and the intake pack will.
 
 ```bash
 uv run preflight scan path/to/App.ipa
@@ -146,6 +146,80 @@ right one is a judgment the tool does not make. SDK signatures, the second half 
 listed-SDK requirement, are not checked. And whether a privacy manifest in a nested
 resource bundle satisfies App Store Connect is not something the scan can know; it reports
 the layout as its own kind of finding and leaves the weighing to the rules.
+
+### Release diff
+
+`preflight diff OLD NEW` compares two builds and lists what changed in the classes a
+reviewer reads: app identity, build environment (minimum OS, SDK, toolchain), purpose
+strings, background modes and URL schemes, ad networks and the encryption declaration,
+components added, removed or at a new version, privacy manifest declarations (tracking,
+tracking domains, collected data types, accessed API categories and their reasons), and
+findings that appeared or resolved. Each side is an `.ipa`, `.xcarchive` or `.app`, or a
+JSON inventory saved earlier with `scan --format json`, so the build that shipped can be
+kept as one file and compared with the next candidate (a side read from JSON names the
+artefact it was scanned from).
+
+```bash
+uv run preflight scan --format json Focus-1.4.0.ipa -o shipped.json
+uv run preflight diff shipped.json Focus-1.5.0.xcarchive
+uv run preflight diff --format json shipped.json Focus-1.5.0.xcarchive -o changes.json
+```
+
+The synthetic app against the next release the test suite builds from it, trimmed:
+
+```text
+Focus Timer Pro  com.example.focus  1.4.0 (140) -> 1.5.0 (150)
+  old  Focus-1.4.0.ipa
+  new  Focus-1.5.0.xcarchive
+  33 change(s)
+
+Identity
+  name: Focus Timer -> Focus Timer Pro
+  version: 1.4.0 -> 1.5.0
+  build: 140 -> 150
+
+Purpose strings
+  added    NSLocationWhenInUseUsageDescription: Show cafes near you.
+  removed  NSUserTrackingUsageDescription: Used to measure ad campaigns.
+  changed  NSCameraUsageDescription: Scan paper notes into tasks. -> Scan paper notes and receipts into tasks.
+
+Background modes
+  added    location
+
+Encryption
+  uses_non_exempt_encryption: no -> yes
+
+Components
+  added    framework  Focus.app/Frameworks/Maps.framework  com.vendor.maps  2.0
+  removed  framework  Focus.app/Frameworks/Alamofire.framework  org.alamofire.Alamofire  5.10.2
+  changed  Focus.app/Frameworks/Analytics.framework: version 7.2.1 -> 7.3.0
+
+Tracking
+  Focus.app/Frameworks/Analytics.framework  tracking: yes -> no
+  Focus.app/Frameworks/Analytics.framework  added domain t2.vendor.example
+  Focus.app/Frameworks/Analytics.framework  removed domain t.vendor.example
+
+Collected data types
+  Focus.app  added NSPrivacyCollectedDataTypeEmailAddress (linked): NSPrivacyCollectedDataTypePurposeAppFunctionality
+  Focus.app/Frameworks/Analytics.framework  changed NSPrivacyCollectedDataTypeDeviceID: linked yes -> no
+
+Accessed API categories
+  Focus.app  added NSPrivacyAccessedAPICategoryFileTimestamp: C617.1
+
+Findings
+  appeared  required-reason-api-undeclared: Focus.app/PlugIns/FocusWidget.appex/FocusWidget uses NSPrivacyAccessedAPICategoryFileTimestamp (_stat); no privacy manifest in Focus.app/PlugIns/FocusWidget.appex covers it
+  resolved  required-reason-api-undeclared: Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
+  resolved  listed-sdk-without-manifest: Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none
+```
+
+A class with no changes prints nothing, and two scans of the same build print `no
+changes`. The JSON output is a list of changes, each with its kind, whether it was added,
+removed or changed, the key, the value on each side and the bundle it belongs to. The diff
+states what differs, not whether it matters: no severity, no verdict. Bundles are matched by
+their path inside the app bundle, so a renamed `.app` compares its contents; findings are
+matched by what they are about (kind, bundle, category, SDK), not by their wording; the
+scanner's warnings are not diffed. A saved inventory is read at this version's schema only,
+never upgraded in place ([decision 14](docs/decisions.md)).
 
 ## Development
 
