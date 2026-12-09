@@ -1,8 +1,9 @@
 # Design decisions
 
-Decisions taken before the first line of code, 8 December 2026, each with the
-alternatives considered and the condition that would reopen it. The research behind them
-is in [`research/solution-ideas.md`](../research/solution-ideas.md), section 5.
+The first ten were taken before the first line of code, 8 December 2026; later ones carry
+the date they were added. Each comes with the alternatives considered and the condition
+that would reopen it. The research behind the first ten is in
+[`research/solution-ideas.md`](../research/solution-ideas.md), section 5.
 
 ## 1. iOS-first code, cross-store data model from the first commit
 
@@ -135,3 +136,33 @@ rather than trusted. The cost is that format edge cases are ours too.
 **Reopen if** a real-app corpus shows binaries whose imports are not in `LC_SYMTAB` (for
 example a toolchain that strips undefined entries and leaves only chained-fixup imports), or
 if a later feature needs exports, code signatures or the dyld fixup chains themselves.
+
+## 12. A manifest in a nested resource bundle is a finding of its own kind
+
+*Added 9 December 2026, after the first runs on real apps.*
+
+**Decision.** When a binary uses a required-reason API category that the manifest at the
+root of its bundle does not declare, but a resource bundle directly inside that bundle
+declares it with a reason, the finding is `manifest-in-nested-resource-bundle`, not
+`required-reason-api-undeclared`. It carries the same evidence plus `declared_in`, the
+nested manifests. Rules decide its weight; the inventory does not.
+
+**Alternatives.** Keep it an undeclared use with a note that the manifest exists one level
+down: nothing is hidden, and every project that links a Swift package dynamically gets a
+finding against an SDK that followed Apple's instructions. Treat the nested manifest as
+covering the binary: quiet, and it writes down a reading of Apple's rule that Apple has not.
+
+**Why.** Xcode builds a dynamically linked Swift package as
+`<Name>_<hash>_PackageProduct.framework` and copies the package's resources, privacy
+manifest included, into a `<Package>_<Target>.bundle` inside it. Apple's text asks for the
+manifest at the framework root; Apple's instructions to SDK authors say to ship it as a
+package resource; Xcode puts it one level down. Home Assistant 2026.10.3, on the App Store,
+embeds Alamofire this way with `NSPrivacyAccessedAPICategorySystemBootTime` declared only in
+the nested bundle (see [`research/phase0-validation.md`](../research/phase0-validation.md)),
+so App Store Connect either accepts the location or does not check it. The inventory cannot
+know which. A separate kind states exactly what was found and lets a rule pack say "fine for
+a dynamic package product, copy the declaration into the app manifest for a static one"
+without the symbol scan taking a position.
+
+**Reopen if** Apple's documentation names the nested location, or App Store Connect starts
+rejecting it: either collapses the kind into one of the alternatives.

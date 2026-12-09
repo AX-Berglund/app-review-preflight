@@ -14,10 +14,15 @@ Platform = Literal["ios", "android"]
 
 ComponentKind = Literal["app", "framework", "dylib", "extension", "resource_bundle"]
 
-FindingKind = Literal["required-reason-api-undeclared", "listed-sdk-without-manifest"]
+FindingKind = Literal[
+    "required-reason-api-undeclared",
+    "manifest-in-nested-resource-bundle",
+    "listed-sdk-without-manifest",
+]
 
 # 2: components gained `binary`, the inventory gained `findings`.
-SCHEMA_VERSION = 2
+# 3: findings gained `declared_in` and the kind `manifest-in-nested-resource-bundle`.
+SCHEMA_VERSION = 3
 
 
 @dataclass(kw_only=True)
@@ -89,7 +94,9 @@ class Finding:
     A finding states a fact and cites the page the expectation comes from; it is not a
     verdict. ``symbols`` and ``selectors`` are the evidence seen in ``binary``;
     ``manifest`` is the privacy manifest that should have covered it, or None if the
-    bundle has none.
+    bundle has none. ``declared_in`` names manifests of resource bundles nested in that
+    bundle which do declare the category; when it is non-empty the finding is the
+    lower-grade ``manifest-in-nested-resource-bundle`` rather than an undeclared use.
     """
 
     kind: FindingKind
@@ -101,6 +108,7 @@ class Finding:
     symbols: list[str] = field(default_factory=list)
     selectors: list[str] = field(default_factory=list)
     manifest: str | None = None
+    declared_in: list[str] = field(default_factory=list)
     sdk: str | None = None
 
 
