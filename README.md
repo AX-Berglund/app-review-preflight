@@ -56,15 +56,19 @@ data with its source URL and the date it was last compared with the page:
   not the phone app's. Each gap is one finding: the binary, the category, the symbols seen, the
   manifest that should have declared it, and the page that says so.
 - *Listed SDKs.* An embedded framework named after one of the 86 SDKs that Apple requires
-  to ship a privacy manifest, shipped without one.
+  to ship a privacy manifest, shipped without one. A Swift package product's framework,
+  `<Name>_<hash>_PackageProduct.framework`, is matched by the name in front of the hash.
 
-One grading inside the first check. A Swift package ships its privacy manifest as a package
+One grading inside each check. A Swift package ships its privacy manifest as a package
 resource, and Xcode copies it into a `<Package>_<Target>.bundle`: next to the app executable
 for a static product, inside the generated `*_PackageProduct.framework` for a dynamic one.
 When that nested manifest is the only place a used category is declared, the finding is
 `manifest-in-nested-resource-bundle` rather than an undeclared use. The declaration exists,
 one level below where Apple's text places it; what App Store Connect makes of that is for a
-rule to weigh ([decision 12](docs/decisions.md)).
+rule to weigh ([decision 12](docs/decisions.md)). The listed-SDK check grades the same layout
+the same way: a listed framework whose only manifest is in such a nested bundle is
+`listed-sdk-manifest-in-nested-resource-bundle`, not a framework shipped without one
+([decision 13](docs/decisions.md)).
 
 A finding is a fact with a citation, not a verdict. The rules, the release diff and the
 intake pack will run on this fact base.
@@ -82,16 +86,18 @@ Focus Timer  com.example.focus  version 1.4.0 (140)
   platform ios   min OS 16.0   SDK iphoneos26.0   Xcode 2600
   ...
 
-Components (10)
+Components (12)
   app              Focus.app  com.example.focus  1.4.0  [manifest]
   embedded_app     Focus.app/Watch/FocusWatch.app  com.example.focus.watchkitapp  1.4.0  [no manifest]
   framework        Focus.app/Frameworks/Alamofire.framework  org.alamofire.Alamofire  5.10.2  [no manifest]
   framework        Focus.app/Frameworks/Analytics.framework  com.vendor.analytics  7.2.1  [manifest]
+  framework        Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework  Lottie--7B2E0C4A91D35F68-PackageProduct  4.5.2  [no manifest]
   framework        Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework  Net--5D3F0A1C-PackageProduct  1.0  [no manifest]
   ...
+  resource_bundle  Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework/Lottie_Lottie.bundle  Lottie-Lottie-resources  ?  [manifest]
   resource_bundle  Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle  Net-Net-resources  ?  [manifest]
 
-Binaries (6)
+Binaries (7)
   Focus.app/Focus: arm64, arm64e; 5 imported symbol(s), 3 selector(s)
       uses NSPrivacyAccessedAPICategoryFileTimestamp via _fstat, _stat
       uses NSPrivacyAccessedAPICategoryUserDefaults via _OBJC_CLASS_$_NSUserDefaults
@@ -103,7 +109,7 @@ Binaries (6)
       uses NSPrivacyAccessedAPICategoryDiskSpace via _statfs
   ...
 
-Findings (4)
+Findings (5)
   required-reason-api-undeclared: Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
       source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
   required-reason-api-undeclared: Focus.app/Watch/FocusWatch.app/FocusWatch uses NSPrivacyAccessedAPICategoryUserDefaults (_OBJC_CLASS_$_NSUserDefaults); no privacy manifest in Focus.app/Watch/FocusWatch.app covers it
@@ -111,6 +117,8 @@ Findings (4)
   manifest-in-nested-resource-bundle: Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_-5D3F0A1C_PackageProduct uses NSPrivacyAccessedAPICategoryDiskSpace (_statfs); no privacy manifest in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework covers it; declared in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_Net.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework
       source: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype
   listed-sdk-without-manifest: Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none
+      source: https://developer.apple.com/support/third-party-SDK-requirements/
+  listed-sdk-manifest-in-nested-resource-bundle: Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework is 'Lottie' on Apple's list of SDKs that must ship a privacy manifest, and has none at its root; a manifest sits in Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework/Lottie_Lottie.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework
       source: https://developer.apple.com/support/third-party-SDK-requirements/
 
 Warnings (3)
@@ -122,10 +130,12 @@ Warnings (3)
 The app's user-defaults use is declared with `CA92.1`, so it produces no finding; the
 Analytics framework declares its own boot-time use, so neither does that. The watch app uses
 user defaults too, and the phone app's declaration is not its own: an embedded app is a
-bundle of its own, with its own manifest or, as here, none. The dynamically
+bundle of its own, with its own manifest or, as here, none. Lottie is linked the way Net is,
+as a package product; the list knows it by the name in front of the hash, and its manifest
+one level down is the lower-grade listed-SDK finding. The dynamically
 linked package declares its disk-space use in the bundle Xcode nested inside its framework,
 which is the lower-grade finding. The JSON output carries the same findings as a `findings`
-list and the per-component `binary` block (schema version 4).
+list and the per-component `binary` block (schema version 5).
 
 **What the scan cannot see.** A symbol table shows that a binary imports `stat`, not which
 code calls it: a static library linked into the app surfaces here as the app executable's

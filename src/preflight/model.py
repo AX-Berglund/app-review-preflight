@@ -18,12 +18,14 @@ FindingKind = Literal[
     "required-reason-api-undeclared",
     "manifest-in-nested-resource-bundle",
     "listed-sdk-without-manifest",
+    "listed-sdk-manifest-in-nested-resource-bundle",
 ]
 
 # 2: components gained `binary`, the inventory gained `findings`.
 # 3: findings gained `declared_in` and the kind `manifest-in-nested-resource-bundle`.
 # 4: the component kind `embedded_app`, an app bundle nested in the app (watchOS app, App Clip).
-SCHEMA_VERSION = 4
+# 5: the finding kind `listed-sdk-manifest-in-nested-resource-bundle`.
+SCHEMA_VERSION = 5
 
 
 @dataclass(kw_only=True)
@@ -101,8 +103,10 @@ class Finding:
     verdict. ``symbols`` and ``selectors`` are the evidence seen in ``binary``;
     ``manifest`` is the privacy manifest that should have covered it, or None if the
     bundle has none. ``declared_in`` names manifests of resource bundles nested in that
-    bundle which do declare the category; when it is non-empty the finding is the
-    lower-grade ``manifest-in-nested-resource-bundle`` rather than an undeclared use.
+    bundle: for a required-reason finding those that declare the category, for a listed SDK
+    any that exist. When it is non-empty the finding is the lower-grade kind of its check,
+    ``manifest-in-nested-resource-bundle`` or ``listed-sdk-manifest-in-nested-resource-bundle``,
+    rather than an undeclared use or a missing manifest.
     """
 
     kind: FindingKind

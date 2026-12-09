@@ -166,3 +166,38 @@ without the symbol scan taking a position.
 
 **Reopen if** Apple's documentation names the nested location, or App Store Connect starts
 rejecting it: either collapses the kind into one of the alternatives.
+
+## 13. The listed-SDK check reads a package product's name and grades its nested manifest
+
+*Added 9 December 2026, with the fix for the first listed SDK that the check missed.*
+
+**Decision.** `listed_sdks.check` looks a framework up by the SDK name its file name stands
+for: `Alamofire.framework` and `Alamofire_-213FC01918BCE467_PackageProduct.framework`, the
+name Xcode gives a dynamically linked Swift package product, both mean `Alamofire`. A listed
+framework with no manifest at its root but one in a resource bundle directly inside it is the
+finding `listed-sdk-manifest-in-nested-resource-bundle`, with the nested manifests in
+`declared_in`; `listed-sdk-without-manifest` is reserved for a listed framework with no
+manifest anywhere in it. Rules decide the weight of the nested kind; the inventory does not.
+
+**Alternatives.** Accept the nested manifest as the framework's: one kind fewer and quiet for
+every dynamically linked package, but it writes down the reading of Apple's rule that decision
+12 declined to write down, and it hides a fact (the manifest is not where Apple's text puts
+it) that a rule may want. Reuse `manifest-in-nested-resource-bundle` for both checks: one kind
+for one layout, but that kind is defined as a required-reason finding (a category used,
+declared only one level down), it cites Apple's required-reason page, and what satisfies the
+two checks differs (a category declared with a reason, against a manifest that exists at
+all), so a rule keyed on the kind could no longer tell which expectation went unmet without
+reading other fields.
+
+**Why.** The same reasoning as decision 12, applied to the other check on the same layout.
+Home Assistant 2026.10.3 embeds Alamofire as
+`Alamofire_-213FC01918BCE467_PackageProduct.framework` with the package's manifest in
+`Alamofire_Alamofire.bundle` inside it. Before this change the check never matched the name;
+had it matched, it would have reported the SDK as shipped without a manifest, the false alarm
+decision 12 removed from the required-reason check. A finding kind per check and per grade
+keeps each kind's meaning readable from its name: what was expected, what was found, which
+page says so.
+
+**Reopen if** decision 12 reopens: the two nested kinds stand or fall together. Also if Xcode
+changes the product naming (the `_PackageProduct` suffix, the signed hexadecimal hash), which
+the matcher reads literally.
