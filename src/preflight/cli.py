@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import click
 
@@ -13,7 +14,9 @@ from preflight import __version__
 from preflight.diff import DiffError, diff_inventories
 from preflight.ios import ArchiveError, open_app_bundle, scan_bundle
 from preflight.model import Inventory, InventoryFormatError
-from preflight.render import render_diff_text, render_text
+from preflight.render import render_diff_text, render_report_text, render_text
+from preflight.rules import SEVERITIES, Report, RuleError, Severity, load_rules
+from preflight.rules import check as run_rules
 
 _INPUT = click.Path(exists=True, path_type=Path)
 
@@ -85,6 +88,55 @@ def diff(old: Path, new: Path, fmt: str, output: Path | None) -> None:
     except DiffError as exc:
         raise click.ClickException(str(exc)) from exc
     _emit(result.to_dict() if fmt == "json" else render_diff_text(result), output)
+
+
+@main.command()
+@click.argument("artefact", type=_INPUT)
+@click.option(
+    "--rules",
+    "rule_dirs",
+    multiple=True,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="A directory of rule files to load in addition to the shipped rules; a rule with "
+    "the id of a shipped rule replaces it. May be given more than once.",
+)
+@click.option(
+    "--fail-on",
+    type=click.Choice([*SEVERITIES, "none"]),
+    default="blocker",
+    show_default=True,
+    help="Exit with status 1 when a verdict of this severity or worse exists.",
+)
+@_output_options
+def check(
+    artefact: Path, rule_dirs: tuple[Path, ...], fail_on: str, fmt: str, output: Path | None
+) -> None:
+    """Run the rule pack over ARTEFACT and report every verdict with its citation.
+
+    Each verdict names the rule, its severity (blocker, warning or question), the facts of
+    the build that matched with their paths into the inventory, the requirement the rule
+    stands on, and the page it is written on with the date it was last checked. A question
+    is something a reviewer must answer, not a verdict on the build.
+
+    ARTEFACT is an .ipa, .xcarchive or .app, or a JSON inventory written earlier by
+    `preflight scan --format json`.
+    """
+    try:
+        rules = load_rules(rule_dirs)
+    except RuleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    report = run_rules(_load(artefact), rules)
+    _emit(report.to_dict() if fmt == "json" else render_report_text(report), output)
+    if _fails(report, fail_on):
+        sys.exit(1)
+
+
+def _fails(report: Report, fail_on: str) -> bool:
+    """Whether the worst verdict is at least as severe as ``fail_on``."""
+    worst = report.worst()
+    if worst is None or fail_on == "none":
+        return False
+    return SEVERITIES.index(worst) <= SEVERITIES.index(cast(Severity, fail_on))
 
 
 def _load(path: Path) -> Inventory:
