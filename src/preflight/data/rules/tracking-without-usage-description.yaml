@@ -9,8 +9,8 @@ requirement: >-
 source:
   url: https://developer.apple.com/documentation/bundleresources/information-property-list/nsusertrackingusagedescription
   quote: >-
-    This key is required. Your app crashes if it attempts to use the AppTrackingTransparency
-    framework without including the key in your target’s properties in Xcode.
+    This key is required. Your app crashes if it attempts to use the App Tracking
+    Transparency framework without including the key in your target’s properties in Xcode.
   last_checked: "2026-12-10"
 see_also:
   - https://developer.apple.com/app-store/review/guidelines/
