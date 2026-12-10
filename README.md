@@ -323,8 +323,6 @@ different party than the binary that uses the API
 - **The diff as a rule subject:** a change class (tracking turned on, a new tracking domain,
   an SDK added) as something a rule can match, on the same declarative form.
 - **Android:** the second platform in the cross-store model, starting with the inventory.
-- **Freshness:** the cited pages are fetched on a schedule and a stale `last_checked` is
-  flagged, so a quote never outlives its page unnoticed.
 
 ## Development
 
@@ -339,7 +337,10 @@ uv run pytest
 The Apple lists the checks use live in `src/preflight/data/`, each file with its source URL
 and retrieval date, edited only against the page; the rules live in `src/preflight/data/rules/`,
 one file per rule with the quote it stands on and the day the quote was last compared with
-the page, validated against `schema.json` beside them. The symbol and selector names for the
+the page, validated against `schema.json` beside them. Once a month the `Sources` workflow
+fetches every cited page and files an issue when one is gone or a quote is no longer on it
+(`tools/check_sources.py`); the test suite warns when a citation is older than 180 days.
+Neither touches the main CI, which runs offline. The symbol and selector names for the
 required-reason APIs were not written from memory: `tools/required-reason-probe/run.sh`
 compiles a Swift and an Objective-C probe that call every listed API against the iOS SDK and
 prints what the linked binaries import, which is where the YAML entries come from.
