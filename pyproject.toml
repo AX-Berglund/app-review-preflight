@@ -33,6 +33,7 @@ classifiers = [
 ]
 dependencies = [
     "click>=8.1",
+    "jsonschema>=4.23",
     "pyyaml>=6.0",
 ]
 
@@ -50,6 +51,7 @@ dev = [
     "ruff>=0.17",
     "mypy>=2.0",
     "types-pyyaml>=6.0",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.hatch.build.targets.wheel]
