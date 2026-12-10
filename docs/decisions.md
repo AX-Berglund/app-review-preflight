@@ -535,3 +535,88 @@ the repository (the first upload to a repository with code scanning enabled will
 when a mapping from archive paths to project files becomes available, from a build log or an
 `.xcodeproj` reader; the location then moves to the source and the archive path to
 `properties`.
+
+## 24. The GitHub Action is composite and installs preflight from its own checkout
+
+*Added 10 December 2026, with the GitHub Action.*
+
+**Decision.** `action.yml` at the repository root, `runs.using: composite`. The steps set up
+uv at the version this repository's CI pins, run `uv sync --locked --no-dev` on the
+action's own checkout (`github.action_path`), and call `preflight` through
+`uv run --project` there: `scan` to a JSON inventory, `diff` against `previous` when given,
+`check` as SARIF and as JSON, a short script for the step summary and the outputs, and
+`check --fail-on` as the gate. The ref in `uses:` pins the tool; the lock file pins its
+dependencies.
+
+**Alternatives.** A Docker container action: one image, reproducible to the byte, and
+runnable only on Linux runners, while an `.xcarchive` is produced by `xcodebuild` on a macOS
+runner; the Action would live in a second job fed by an uploaded artefact, which is the
+layout a team adopts last. A JavaScript action: the start-up GitHub optimises for, with a
+Python tool to bundle or rewrite behind it. `pipx run app-review-preflight` from PyPI: a
+release step before the first CI use, and a version pinned apart from the action's ref,
+so that `uses: ...@v1` and the tool it runs could drift.
+
+**Why.** The Action has to run where the archive is, and that is any runner, macOS first.
+Composite steps run everywhere a shell does, and installing from the checkout means one ref
+names both the Action and the code it runs, with `uv.lock` holding the dependencies still;
+decision 9 chose Python with uv for this reason. The cost is the set-up time of uv and a
+Python at every run, a few seconds, and Action logic written in shell and YAML, kept to
+argument passing with the decisions themselves in the CLI.
+
+**Reopen if** a published release exists and callers want the Action to track it rather
+than its own checkout, or if the archive-as-artefact layout becomes common enough that a
+container image is the simpler install.
+
+## 25. `fail-on` is blocker by default, warning or none on request, never question; the gate runs last
+
+*Added 10 December 2026, with the GitHub Action.*
+
+**Decision.** The `fail-on` input accepts `blocker` (the default), `warning` and `none`,
+checked before anything is installed. The SARIF file, the JSON report, the step summary and
+the outputs are written first; the last step runs `preflight check --fail-on` on the saved
+inventory, prints the text report to the log, and fails the step when a verdict at or above
+the threshold exists. The CLI keeps `--fail-on question` for a terminal; the Action does not
+offer it.
+
+**Alternatives.** Offer `question`, as the CLI does: a question is answered by a person who
+knows the app, not by a change to the build, so a check red on questions stays red until the
+build is edited to silence a question it could not answer, which is a check nobody keeps. Fail
+as early as a blocker is known: cheaper by a few seconds, and the step then ends without the
+SARIF, the summary and the counts, which is exactly the run a reviewer wants to read. Decide
+the exit in the summary script from the counts: a second copy of the rule the CLI already
+has, to drift from it.
+
+**Why.** Decision 16 defined the levels by the evidence behind them and said a question never
+fails a run unless asked to; the Action is the one place where "asked to" would be a workflow
+file rather than a person at a terminal, so it does not ask. Writing everything before the gate
+makes a failed step as informative as a passed one, which the CI job asserts: the outputs of a
+failed run carry the counts and the SARIF file exists. One implementation of the threshold, in
+the CLI, keeps the Action's semantics equal to the terminal's.
+
+**Reopen if** a caller needs to fail on one named rule's questions (a `--fail-on-rule` option
+in the CLI first, then an input), or if GitHub's required-check semantics change what a failed
+step means.
+
+## 26. The Action writes the SARIF file and does not upload it
+
+*Added 10 December 2026, with the GitHub Action.*
+
+**Decision.** The Action writes SARIF to the `sarif` input's path and stops. The caller adds
+`github/codeql-action/upload-sarif` after the step, with `if: always()` so the file reaches
+the code-scanning tab when the step failed on a blocker. The Action takes no token, needs no
+`security-events: write`, and works in a repository where code scanning is not enabled, where
+the failing step and the step summary are the whole value.
+
+**Alternatives.** Upload inside the Action: one step fewer for the caller, and a `permissions`
+block and a token on every caller, a failure in repositories without code scanning for a
+reason that has nothing to do with the build, and the upload's `category` and
+`wait-for-processing` chosen by the Action instead of the workflow. An `upload` input that
+switches it on: two paths to test and document, for one line saved.
+
+**Why.** Least privilege, and one job each: the Action knows the build, the upload step knows
+the repository. The SARIF file is also what other consumers read (an editor's SARIF viewer, a
+job artefact kept with the release, another reviewer tool), and none of them wants the Action
+to have talked to GitHub first.
+
+**Reopen if** GitHub offers a way to publish code-scanning results without the permission, or
+callers ask for the upload in numbers; the answer is then the `upload` input, off by default.
