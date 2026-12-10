@@ -20,10 +20,80 @@ jobs:
       - name: Install
         run: uv sync --locked
       - name: Lint
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests scripts
       - name: Format check
-        run: uv run ruff format --check src tests
+        run: uv run ruff format --check src tests scripts
       - name: Type-check
         run: uv run mypy
       - name: Test
         run: uv run pytest --cov=preflight --cov-report=term-missing
+
+  # The GitHub Action, run on the synthetic app the test suite builds: the candidate release
+  # against the one before it, with the verdicts and the change count tests/test_scripts.py pins.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Build the synthetic app, the shipped release and the candidate
+        run: uv run --locked python scripts/build_fixture_app.py "$RUNNER_TEMP/fixture"
+      - name: Save the shipped release's inventory
+        run: >-
+          uv run --locked preflight scan --format json
+          -o "$RUNNER_TEMP/fixture/shipped.json" "$RUNNER_TEMP/fixture/Focus-1.4.0.xcarchive"
+      - name: Run the Action on the candidate
+        id: preflight
+        uses: ./
+        with:
+          archive: ${{ runner.temp }}/fixture/Focus-1.5.0.xcarchive
+          previous: ${{ runner.temp }}/fixture/shipped.json
+          fail-on: none
+          sarif: ${{ runner.temp }}/fixture/preflight.sarif
+      - name: Check the SARIF file and the outputs against the fixture's known verdicts
+        env:
+          SARIF: ${{ steps.preflight.outputs.sarif }}
+          INVENTORY: ${{ steps.preflight.outputs.inventory }}
+          BLOCKERS: ${{ steps.preflight.outputs.blockers }}
+          WARNINGS: ${{ steps.preflight.outputs.warnings }}
+          QUESTIONS: ${{ steps.preflight.outputs.questions }}
+        run: |
+          test -s "$SARIF"
+          test -s "$INVENTORY"
+          test "$BLOCKERS,$WARNINGS,$QUESTIONS" = "2,1,4"
+          python3 - "$SARIF" <<'EOF'
+          import json, sys
+          from collections import Counter
+          doc = json.load(open(sys.argv[1]))
+          (run,) = doc["runs"]
+          assert doc["version"] == "2.1.0" and run["tool"]["driver"]["name"] == "preflight"
+          assert run["properties"]["app"]["version"] == "1.5.0"
+          assert Counter(r["level"] for r in run["results"]) == {"error": 2, "warning": 1, "note": 4}
+          assert all(r["locations"] for r in run["results"])
+          EOF
+      - name: Run the Action with the default fail-on (expected to fail on the blockers)
+        id: gate
+        uses: ./
+        continue-on-error: true
+        with:
+          archive: ${{ runner.temp }}/fixture/Focus-1.5.0.xcarchive
+          sarif: ${{ runner.temp }}/fixture/gate.sarif
+      - name: Run the Action with a fail-on it does not accept (expected to fail at once)
+        id: bad-input
+        uses: ./
+        continue-on-error: true
+        with:
+          archive: ${{ runner.temp }}/fixture/Focus-1.5.0.xcarchive
+          fail-on: question
+      - name: The gate and the input check failed as they should
+        env:
+          GATE: ${{ steps.gate.outcome }}
+          GATE_BLOCKERS: ${{ steps.gate.outputs.blockers }}
+          BAD_INPUT: ${{ steps.bad-input.outcome }}
+        run: |
+          test "$GATE" = failure
+          test "$GATE_BLOCKERS" = 2  # the summary and the outputs are written before the gate
+          test -s "$RUNNER_TEMP/fixture/gate.sarif"
+          test "$BAD_INPUT" = failure
