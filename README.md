@@ -1,5 +1,8 @@
 # app-review-preflight
 
+[![CI](https://github.com/AX-Berglund/app-review-preflight/actions/workflows/ci.yml/badge.svg)](https://github.com/AX-Berglund/app-review-preflight/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 Pre-submission legal and store-policy checks for iOS and Android apps, so the
 compliance review happens before you press Submit instead of two weeks after.
 
