@@ -330,3 +330,32 @@ it; the report records each rule's `origin`, so a verdict from a retuned rule sa
 **Reopen if** users need to switch a shipped rule off (an `enabled: false` field or a
 `--disable ID` flag, not a replacing mode), or if a second platform's rules make one
 directory large enough to want a sub-directory per platform.
+
+## 18. A quote must still be on its page; the monthly check fails when it is not
+
+*Added 10 December 2026, with the source freshness check.*
+
+**Decision.** Every rule quotes its page verbatim, and every data file and rule records the
+day it was last compared with its page. Once a month, `tools/check_sources.py` fetches every
+cited page (Apple's documentation through the JSON feed the page is rendered from, since the
+HTML answers 200 for any path) and fails, filing an issue, when a page is gone or a quoted
+sentence can no longer be found in it, after normalising whitespace and typographic quotes.
+A citation older than 180 days makes the test suite warn, never fail.
+
+**Alternatives.** Liveness only (the URL answers): cheap and almost never fires, because
+Apple rewrites pages far more often than it removes them, and a reworded requirement is the
+change a rule needs to hear about. A hash of the page: fires on every cosmetic edit and says
+nothing about the sentence the rule stands on. Warn only: a warning in a monthly job nobody
+watches is the same as no check. Fail the main CI on a stale date: a date is a reminder to
+compare, and the comparison is the work, not the build.
+
+**Why.** The quote is the rule's evidence, and decision 4 already asks the same of a model's
+citations: a cited span must be re-found in the source or the finding is dropped. Holding
+the pack's own citations to that rule is the least it can do. The first offline run of the
+check found a quote that was not on its page: a link rendered as "App Tracking Transparency"
+had been transcribed as the one-word framework name.
+
+**Reopen if** Apple's pages stop exposing their text in a fetchable form, or the check
+fires on rewording that does not change the requirement often enough that the issue thread
+becomes noise; the answer is then a `section` citation with a shorter quote, not a looser
+match.
