@@ -18,6 +18,7 @@ from preflight.model import Inventory, InventoryFormatError
 from preflight.render import render_diff_text, render_report_text, render_text
 from preflight.rules import SEVERITIES, Report, Rule, RuleError, Severity, load_rules
 from preflight.rules import check as run_rules
+from preflight.sarif import to_sarif
 
 _INPUT = click.Path(exists=True, path_type=Path)
 
@@ -38,20 +39,32 @@ _rules_option = click.option(
 )
 
 
-def _output_options(command: Callable[..., None]) -> Callable[..., None]:
-    for option in (
-        _output_option,
-        click.option(
-            "--format",
-            "fmt",
-            type=click.Choice(["text", "json"]),
-            default="text",
-            show_default=True,
-            help="Text for people, JSON for diffing and for other tools.",
-        ),
-    ):
-        command = option(command)
-    return command
+def _output_options(
+    *formats: str, help: str
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """``-o`` and ``--format`` with the given choices, the first of them the default."""
+
+    def decorate(command: Callable[..., None]) -> Callable[..., None]:
+        for option in (
+            _output_option,
+            click.option(
+                "--format",
+                "fmt",
+                type=click.Choice(list(formats)),
+                default=formats[0],
+                show_default=True,
+                help=help,
+            ),
+        ):
+            command = option(command)
+        return command
+
+    return decorate
+
+
+_TEXT_OR_JSON = _output_options(
+    "text", "json", help="Text for people, JSON for diffing and for other tools."
+)
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -66,7 +79,7 @@ def main() -> None:
 
 @main.command()
 @click.argument("artefact", type=_INPUT)
-@_output_options
+@_TEXT_OR_JSON
 def scan(artefact: Path, fmt: str, output: Path | None) -> None:
     """Inventory what ARTEFACT ships and report what its declarations leave out.
 
@@ -83,7 +96,7 @@ def scan(artefact: Path, fmt: str, output: Path | None) -> None:
 @main.command()
 @click.argument("old", type=_INPUT)
 @click.argument("new", type=_INPUT)
-@_output_options
+@_TEXT_OR_JSON
 def diff(old: Path, new: Path, fmt: str, output: Path | None) -> None:
     """Report what changed between the OLD build and the NEW one.
 
@@ -112,7 +125,12 @@ def diff(old: Path, new: Path, fmt: str, output: Path | None) -> None:
     show_default=True,
     help="Exit with status 1 when a verdict of this severity or worse exists.",
 )
-@_output_options
+@_output_options(
+    "text",
+    "json",
+    "sarif",
+    help="Text for people, JSON for other tools, SARIF 2.1.0 for a code-scanning tab.",
+)
 def check(
     artefact: Path, rule_dirs: tuple[Path, ...], fail_on: str, fmt: str, output: Path | None
 ) -> None:
@@ -123,11 +141,19 @@ def check(
     stands on, and the page it is written on with the date it was last checked. A question
     is something a reviewer must answer, not a verdict on the build.
 
+    With `--format sarif` the report is a SARIF 2.1.0 document for a code-scanning tab:
+    one result per verdict (blocker as error, warning as warning, question as note), located
+    at the path inside the artefact it is about.
+
     ARTEFACT is an .ipa, .xcarchive or .app, or a JSON inventory written earlier by
     `preflight scan --format json`.
     """
-    report = run_rules(_load(artefact), _rules(rule_dirs))
-    _emit(report.to_dict() if fmt == "json" else render_report_text(report), output)
+    inventory = _load(artefact)
+    report = run_rules(inventory, _rules(rule_dirs))
+    if fmt == "sarif":
+        _emit(to_sarif(report, inventory), output)
+    else:
+        _emit(report.to_dict() if fmt == "json" else render_report_text(report), output)
     if _fails(report, fail_on):
         sys.exit(1)
 

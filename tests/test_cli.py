@@ -317,6 +317,50 @@ def test_check_json_is_the_report(ipa_file: Path, tmp_path: Path) -> None:
     assert demo[0]["source"]["last_checked"] == "2026-12-10"
 
 
+def test_check_sarif_is_the_report_for_a_code_scanning_tab(ipa_file: Path) -> None:
+    result = CliRunner().invoke(main, ["check", "--format", "sarif", str(ipa_file)])
+    assert result.exit_code == 1, result.output  # the format changes nothing about the gate
+    doc = json.loads(result.output)
+    assert doc["$schema"] == "https://json.schemastore.org/sarif-2.1.0.json"
+    assert doc["version"] == "2.1.0"
+    (run,) = doc["runs"]
+    driver = run["tool"]["driver"]
+    assert (driver["name"], driver["version"]) == ("preflight", __version__)
+    assert driver["informationUri"] == "https://github.com/AX-Berglund/app-review-preflight"
+    assert [r["id"] for r in driver["rules"]] == [
+        "background-mode-declared",
+        "encryption-export-undeclared",
+        "listed-sdk-manifest-nested",
+        "listed-sdk-without-manifest",
+        "nested-manifest-in-framework",
+        "nested-manifest-next-to-executable",
+        "purpose-string-placeholder",
+        "required-reason-api-undeclared",
+        "tracking-domains-without-tracking",
+        "tracking-without-usage-description",
+    ]
+    assert [(r["level"], r["ruleId"]) for r in run["results"]] == [
+        ("error", "listed-sdk-without-manifest"),
+        ("error", "required-reason-api-undeclared"),
+        ("error", "required-reason-api-undeclared"),
+        ("note", "background-mode-declared"),
+        ("note", "listed-sdk-manifest-nested"),
+        ("note", "nested-manifest-in-framework"),
+    ]
+    first = run["results"][0]
+    assert first["locations"] == [
+        {
+            "physicalLocation": {
+                "artifactLocation": {"uri": "Focus.app/Frameworks/Alamofire.framework"}
+            }
+        }
+    ]
+    assert first["message"]["text"].startswith(
+        "Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list"
+    )
+    assert run["properties"]["source"] == str(ipa_file)
+
+
 def test_check_accepts_a_saved_inventory(ipa_file: Path, tmp_path: Path) -> None:
     saved = tmp_path / "shipped.json"
     scan = CliRunner().invoke(main, ["scan", "--format", "json", "-o", str(saved), str(ipa_file)])
