@@ -452,3 +452,86 @@ are written into the document rather than left to the reader to know.
 or when the diff becomes a rule subject: a change then carries a verdict, the changes and the
 decisions sections share items, and the document should say which decisions arise from
 changes.
+
+## 22. SARIF: blocker is `error`, warning is `warning`, question is `note`; the shape is asserted, not schema-checked
+
+*Added 10 December 2026, with the SARIF output.*
+
+**Decision.** `preflight check --format sarif` writes a SARIF 2.1.0 document: one run of
+one tool, `preflight` with the package version and the repository as `informationUri`; a
+`reportingDescriptor` for every rule that ran, carrying the title as `shortDescription`, the
+requirement as `fullDescription`, the cited page as `helpUri`, the requirement, rationale,
+citation and quote as `help` (text and Markdown), the severity in `properties` and its level
+as `defaultConfiguration`; and one `result` per verdict with the rule's id and index, a level,
+the engine's message and the location of decision 23. The level mapping is the one decision
+16 named: blocker to `error`, warning to `warning`, question to `note`. No SARIF JSON schema
+is vendored; the test suite asserts the document's shape key by key on the fixture app, and
+checks what GitHub's SARIF page requires of a descriptor (the two descriptions present and
+under 1024 characters, a help text).
+
+**Alternatives.** Every verdict as `warning`, so that "error" never overstates what the pack
+can claim: it would also make a code-scanning check unable to fail on a blocker without a
+consumer reading `properties`. A question as `none`, the level for results to which severity
+does not apply: a question does have a weight, the reviewer's time, and `note` is the level a
+tab displays without failing anything. A `security-severity` score: GitHub's numeric scale
+for security tools, read only for rules tagged `security`, and a store-policy finding is not a
+vulnerability. Vendoring the OASIS schema and validating each document in the tests: the
+repository vendors no external schema (the one `schema.json` is the rule pack's own), the
+SARIF schema is a large file under its own notice to carry, and schema validity is not what
+the consumer checks; GitHub's ingestion adds requirements the schema does not state (at least
+one location, the description limits), so the tests state those directly.
+
+**Why.** The mapping was fixed with the severities, because each level is licensed by the
+kind of evidence behind it: an `error` in the tab says exactly what a blocker says, that the
+store has written it refuses the upload, and the run fails the same way; a `note` is read,
+not fixed. The descriptor carries the whole rule so that the alert is self-contained: the
+reader of a code-scanning tab sees the requirement, why it has that weight, and the Apple
+sentence it stands on, without opening the rule file, which is the same principle the
+intake pack follows for its readers. Asserting the shape by hand costs a test per field and
+buys a failure message that names the field; it is the right trade while the document is
+small.
+
+**Reopen if** a consumer rejects a document the tests pass (the answer is then the vendored
+schema, or that consumer's validator in CI), or when the document grows regions, code flows
+or a taxonomy, where a schema earns its size.
+
+## 23. A result is located at the path inside the artefact it is about; fingerprints from rule, path and message
+
+*Added 10 December 2026, with the SARIF output.*
+
+**Decision.** Every result has one location, `physicalLocation.artifactLocation.uri`, the
+path inside the artefact as the inventory writes paths (`Focus.app/Frameworks/X.framework`),
+percent-encoded where a URI needs it: the binary for a finding that reports an API category,
+the bundle for a finding about a bundle (a listed SDK shipped without a manifest), the
+manifest for a verdict on a privacy manifest, and the app's `Info.plist` for purpose
+strings, background modes and the app's own declarations, which is where they are written.
+No `region`, since a built archive has no source lines; no `uriBaseId`. Each result carries
+`partialFingerprints["preflight/v1"]`, a hash of the rule id, the path and the message.
+
+**Alternatives.** Locate every result at the artefact itself: one location for the whole
+run, and the tab cannot tell one binary's gap from another's. Locate results in the source
+tree, the project's `Info.plist` or the `Package.swift` that pulls the SDK, which is where a
+fix is made and what code scanning is built around: the tool reads the archive and does not
+know the project's layout, so the path would be a guess, wrong for every layout but the
+default, and a wrong path that exists is worse than a right path that does not. A
+`uriBaseId` naming the artefact with `originalUriBaseIds`: formally the SARIF way to say "not
+the repository", and nothing a consumer does with it. No fingerprints: GitHub documents
+that it then tries to compute them from the source files at the locations, which are not in
+the repository, and that alerts may be duplicated when it cannot. Fingerprinting on rule and
+path alone: two verdicts of one rule on one binary (two categories used without a reason)
+would share a fingerprint.
+
+**Why.** The path inside the archive is the one location the tool can state truthfully, and
+it is how the text report and the intake pack name things, so a reader moves between the
+three outputs without translating. GitHub matches a relative path against the files in the
+repository and documents nothing for a path that has no file; the result's message and rule
+carry everything a reader needs either way. The message in the fingerprint is what tells two
+verdicts of one rule at one path apart; the cost is that a changed evidence list (a new
+symbol in the same category) closes one alert and opens another, which is the honest reading
+of a changed finding.
+
+**Reopen if** a code-scanning consumer drops or hides results whose path is not a file in
+the repository (the first upload to a repository with code scanning enabled will show), or
+when a mapping from archive paths to project files becomes available, from a build log or an
+`.xcodeproj` reader; the location then moves to the source and the archive path to
+`properties`.
