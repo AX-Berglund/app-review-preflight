@@ -449,10 +449,113 @@ and `check` is the gate. It is Markdown only, rendered in plain Python, and a re
 the three fact bases rather than a fourth with a schema of its own ([decisions 19 to
 21](docs/decisions.md)).
 
+### SARIF output
+
+`preflight check --format sarif` writes the same report as SARIF 2.1.0, the format a
+code-scanning tab reads (GitHub's, and the SARIF viewers in editors). Every rule that ran is
+a `reportingDescriptor` carrying its title, requirement, rationale and the Apple page it
+stands on, with the quote, so an alert is self-contained; every verdict is a `result` with a
+level (blocker as `error`, warning as `warning`, question as `note`, [decision
+22](docs/decisions.md)), the engine's message, and one location: the path inside the
+archive the verdict is about, the binary for an API use, the bundle for a listed SDK, the
+manifest for a manifest verdict, the app's `Info.plist` for its own declarations ([decision
+23](docs/decisions.md)). A built archive has no source lines, so there is no `region`; each
+result carries a fingerprint of the rule, the path and the message so that the same verdict
+on the next build matches the same alert. The exit status follows `--fail-on` as for the
+other formats.
+
+```bash
+uv run preflight check --format sarif path/to/App.xcarchive -o preflight.sarif
+```
+
+On the synthetic app, trimmed to one rule and one result:
+
+```json
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "preflight",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/AX-Berglund/app-review-preflight",
+          "rules": [
+            {
+              "id": "listed-sdk-without-manifest",
+              "shortDescription": {
+                "text": "Listed SDK shipped without a privacy manifest"
+              },
+              "fullDescription": {
+                "text": "An app that includes one of the SDKs on Apple's list must ship that SDK's privacy manifest. App Store Connect refuses a new app, or an update that adds a listed SDK, when the SDK has none (the ITMS-91061 \"Missing privacy manifest\" email)."
+              },
+              "help": {
+                "text": "An app that includes one of the SDKs on Apple's list must ship that SDK's privacy manifest. ...",
+                "markdown": "... **Source.** <https://developer.apple.com/support/third-party-SDK-requirements/> (compared with the page on 2026-12-10).\n\n> You must include the privacy manifest for any SDK listed below when you submit new apps in App Store Connect that include those SDKs, or when you submit an app update that adds one of the listed SDKs as part of the update."
+              },
+              "helpUri": "https://developer.apple.com/support/third-party-SDK-requirements/",
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "severity": "blocker"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "listed-sdk-without-manifest",
+          "ruleIndex": 3,
+          "level": "error",
+          "message": {
+            "text": "Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Focus.app/Frameworks/Alamofire.framework"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "preflight/v1": "e35e9833417278adf6d89987ff83ef723aac8a9bb15600c00cf7118b039af46f"
+          },
+          "properties": {
+            "severity": "blocker",
+            "facts": [
+              "findings[3]"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "platform": "ios",
+        "source": "Focus.xcarchive",
+        "app": {
+          "identifier": "com.example.focus",
+          "name": "Focus Timer",
+          "version": "1.4.0",
+          "build": "140"
+        },
+        "schema_version": 5
+      }
+    }
+  ]
+}
+```
+
+The run's `properties` name the build the results are about. The location is the path
+inside the archive, not a file in a repository: the tool reads what the store receives and
+does not know the project layout that produced it, so it reports the path it can state
+rather than guess at one.
+
 ## Roadmap
 
-- **SARIF output** for `check`, so verdicts land in a code-scanning tab; the report model
-  already carries what the format needs (rule metadata, levels, locations).
 - **A GitHub Action** that scans an archive, diffs it against the shipped inventory and
   fails on blockers.
 - **The diff as a rule subject:** a change class (tracking turned on, a new tracking domain,
