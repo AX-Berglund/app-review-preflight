@@ -1,12 +1,13 @@
-"""Human-readable rendering of an inventory and of a diff.
+"""Human-readable rendering of an inventory, of a diff and of a rule report.
 
-JSON is ``Inventory.to_dict`` and ``Diff.to_dict``, nothing else.
+JSON is ``Inventory.to_dict``, ``Diff.to_dict`` and ``Report.to_dict``, nothing else.
 """
 
 from __future__ import annotations
 
 from preflight.diff import KINDS, Change, ChangeKind, Diff, Side
 from preflight.model import Binary, Inventory, PrivacyManifest
+from preflight.rules.model import SEVERITIES, Report
 
 
 def render_text(inventory: Inventory) -> str:
@@ -245,3 +246,28 @@ def _as_bool(value: object) -> bool | None:
 
 def _joined(value: object) -> str:
     return ", ".join(str(item) for item in value) if isinstance(value, list) else ""
+
+
+def render_report_text(report: Report) -> str:
+    """The build, the rules that ran, then every verdict with its facts and citation."""
+    app = report.app
+    counts = [
+        f"{report.count(severity)} {severity}" for severity in SEVERITIES if report.count(severity)
+    ]
+    summary = f"{len(report.verdicts)} verdict(s): {', '.join(counts)}" if counts else "no verdicts"
+    lines = [
+        f"{app.name or '?'}  {app.identifier or '?'}  "
+        f"version {app.version or '?'} ({app.build or '?'})",
+        f"  platform {report.platform}   {report.source}",
+        f"  {len(report.rules)} rule(s)   {summary}",
+    ]
+    for verdict in report.verdicts:
+        lines.append("")
+        lines.append(f"{verdict.severity:<8}  {verdict.rule}  {verdict.title}")
+        lines.append(f"  {verdict.message}")
+        lines.append(f"  facts: {', '.join(fact.path for fact in verdict.facts)}")
+        lines.append(f"  requirement: {verdict.requirement}")
+        source = verdict.source
+        where = f"  section: {source.section}" if source.section else ""
+        lines.append(f"  source: {source.url}{where}  (checked {source.last_checked})")
+    return "\n".join(lines) + "\n"

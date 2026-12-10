@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
 from click.testing import CliRunner
 
 from preflight import __version__
@@ -224,3 +225,118 @@ def test_diff_rejects_inputs_it_cannot_compare(app_bundle: Path, tmp_path: Path)
     android = tmp_path / "android.json"
     android.write_text(json.dumps({**data, "platform": "android"}))
     assert "cannot compare an ios build with an android build" in run(app_bundle, android)
+
+
+def write_rule(directory: Path, **fields: object) -> Path:
+    """A rule file in ``directory`` named after its id, with every required field set."""
+    data: dict[str, object] = {
+        "id": "demo",
+        "title": "A demo rule",
+        "platform": "ios",
+        "severity": "blocker",
+        "requirement": "Something the store requires.",
+        "source": {
+            "url": "https://developer.apple.com/documentation/demo",
+            "quote": "A sentence from the page.",
+            "last_checked": "2026-12-10",
+        },
+        "rationale": "Why.",
+        "match": {"finding": {"kind": "required-reason-api-undeclared"}},
+        **fields,
+    }
+    directory.mkdir(exist_ok=True)
+    path = directory / f"{data['id']}.yaml"
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return path
+
+
+def test_check_text_reports_verdicts_with_their_citation(app_bundle: Path, tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    write_rule(rules)
+    write_rule(rules, id="modes", severity="question", match={"background_mode": {}})
+    result = CliRunner().invoke(main, ["check", "--rules", str(rules), str(app_bundle)])
+    assert result.exit_code == 1, result.output  # a blocker, with the default --fail-on
+    lines = result.output.splitlines()
+    assert lines[0] == "Focus Timer  com.example.focus  version 1.4.0 (140)"
+    assert lines[1] == f"  platform ios   {app_bundle}"
+    assert lines[2] == "  2 rule(s)   3 verdict(s): 2 blocker, 1 question"
+    assert lines[3] == ""
+    assert lines[4] == "blocker   demo  A demo rule"
+    assert lines[5].startswith("  Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp")
+    assert lines[6] == "  facts: findings[0]"
+    assert lines[7] == "  requirement: Something the store requires."
+    assert lines[8] == (
+        "  source: https://developer.apple.com/documentation/demo  (checked 2026-12-10)"
+    )
+    assert "question  modes  A demo rule" in lines
+    assert "  UIBackgroundModes declares remote-notification" in lines
+
+
+def test_check_exit_status_follows_fail_on(app_bundle: Path, tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    write_rule(rules, severity="question", match={"background_mode": {}})
+
+    def status(*args: str) -> int:
+        result = CliRunner().invoke(main, ["check", "--rules", str(rules), *args, str(app_bundle)])
+        assert "1 verdict(s): 1 question" in result.output, result.output
+        return result.exit_code
+
+    assert status() == 0  # the default, --fail-on blocker, lets a question through
+    assert status("--fail-on", "warning") == 0
+    assert status("--fail-on", "question") == 1
+    assert status("--fail-on", "none") == 0
+
+
+def test_check_json_is_the_report(ipa_file: Path, tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    write_rule(rules)
+    result = CliRunner().invoke(
+        main, ["check", "--rules", str(rules), "--format", "json", str(ipa_file)]
+    )
+    assert result.exit_code == 1, result.output
+    data = json.loads(result.output)
+    assert data["platform"] == "ios" and data["source"] == str(ipa_file)
+    assert data["schema_version"] == SCHEMA_VERSION
+    assert [r["id"] for r in data["rules"]] == ["demo"]
+    assert data["rules"][0]["origin"] == str(rules / "demo.yaml")
+    assert [v["rule"] for v in data["verdicts"]] == ["demo", "demo"]
+    assert data["verdicts"][0]["facts"][0]["path"] == "findings[0]"
+    assert data["verdicts"][0]["source"]["last_checked"] == "2026-12-10"
+
+
+def test_check_accepts_a_saved_inventory(ipa_file: Path, tmp_path: Path) -> None:
+    saved = tmp_path / "shipped.json"
+    scan = CliRunner().invoke(main, ["scan", "--format", "json", "-o", str(saved), str(ipa_file)])
+    assert scan.exit_code == 0, scan.output
+    rules = tmp_path / "rules"
+    write_rule(rules)
+    result = CliRunner().invoke(main, ["check", "--rules", str(rules), str(saved)])
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[1] == f"  platform ios   {ipa_file}"
+
+
+def test_check_writes_to_output_file_and_still_sets_the_status(
+    app_bundle: Path, tmp_path: Path
+) -> None:
+    rules = tmp_path / "rules"
+    write_rule(rules)
+    target = tmp_path / "report.json"
+    result = CliRunner().invoke(
+        main,
+        ["check", "--rules", str(rules), "--format", "json", "-o", str(target), str(app_bundle)],
+    )
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert "wrote" in result.stderr
+    assert len(json.loads(target.read_text())["verdicts"]) == 2
+
+
+def test_check_rejects_a_bad_rule_file_with_a_clean_error(app_bundle: Path, tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    path = write_rule(rules, severity="fatal")
+    result = CliRunner().invoke(main, ["check", "--rules", str(rules), str(app_bundle)])
+    assert result.exit_code == 1
+    assert f"Error: {path}: does not match the rule schema: $.severity: 'fatal' is not one of" in (
+        result.output
+    )
+    assert "Focus Timer" not in result.output  # nothing ran

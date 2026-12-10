@@ -232,3 +232,101 @@ newer code to carry a reader for each past schema, which no one has asked for.
 **Reopen if** users hold inventories of builds whose artefacts are gone and need them
 diffed. The answer is then an explicit conversion that also drops the change kinds the
 older schema could not carry and says so in the output, not a silent fill.
+
+## 15. A rule matches facts declaratively; no code in a rule
+
+*Added 10 December 2026, with the rule pack.*
+
+**Decision.** A rule's `match` names one subject (a finding, a privacy manifest, a purpose
+string, a background mode, or the app itself) and conditions on it from a closed set: for a
+finding its kind, the kind and name of the bundle it is about, the API category, the SDK;
+for a manifest its tracking flag and whether it lists tracking domains; for a purpose string
+its key and patterns in its text; for a mode its name; for the app which purpose-string keys
+are present or absent, the encryption declaration, whether background modes are declared.
+Every subject that meets the conditions is one verdict. The set is fixed by the JSON schema
+in `src/preflight/data/rules/schema.json`; a rule cannot run code, and the engine assembles
+a verdict's message from the matched facts rather than from a template in the rule.
+
+**Alternatives.** Python predicates, a rule naming a function or carrying a snippet:
+anything is expressible and nothing is checkable; the rule stops being data a reviewer can
+read and a schema can validate, and the pack stops being a directory of text files.
+A mini-language, a Rego, CEL or JSONPath expression over the inventory JSON: expressive
+enough for everything in sight, at the cost of a second language to document, a parser or a
+dependency to own, and errors that name an expression instead of a field; decision 5 weighed
+Rego once. A message template in the rule (`"{binary} uses {category}"`): a small language
+of its own, and a way for a rule to say more than its facts support.
+
+**Why.** The ten rules of the first set fit in four subjects and a dozen conditions, and
+every condition names an inventory field in the inventory's own words, so a rule reads as a
+sentence about the build and a verdict's `facts` are paths into the inventory JSON that a
+reviewer can follow to the value. The matcher is where the inventory's vocabulary and the
+rule pack's meet; keeping it small keeps them in step: a fact has to exist in the inventory
+before a rule can mention it, which is the discipline decisions 12 and 13 bought. What the
+form cannot say is recorded rather than worked around. The first known case is a rule that
+compares two facts, such as a collected data type declared in a manifest against the
+purpose string that would explain it; if such rules accumulate, the mini-language is the
+next step, and `match` is where it plugs in.
+
+**Reopen if** a rule the pack needs cannot be written as a subject with conditions and the
+inventory cannot reasonably grow a field for it; or when the release diff becomes a subject
+(a change class as a subject is the same shape, and is the planned extension).
+
+## 16. Three severities: blocker, warning, question
+
+*Added 10 December 2026, with the rule pack.*
+
+**Decision.** `blocker`: the store has documented that it rejects or does not accept the
+artefact as it is (an upload email with a date after which the upload fails, a guideline
+whose breach is a stated ground for rejection). `warning`: the artefact is inconsistent with
+the store's written text, and no automated rejection is documented. `question`: a reviewer
+must answer; the rule has found a fact that needs a human reading, and the tool takes no
+position (decision 10). `preflight check` fails on blockers by default (`--fail-on`); a
+question never fails a run unless asked to.
+
+**Alternatives.** The SARIF levels `error`, `warning`, `note`: what every code-scanning tab
+reads and what the SARIF output will map to, but "error" says the build is wrong where the
+pack can only say the store has written that it will refuse it, and "note" undersells a
+question. Five levels (critical, high, medium, low, info, as greenlight and the playbook
+guard use): a finer grading of things the tool cannot grade, which is the failure the
+phase-0 runs measured in both incumbents; a verdict's weight is a claim, and the sources
+support three. A numeric score: the same claim with less meaning.
+
+**Why.** Each level is defined by the kind of evidence that licenses it, so a rule's
+severity can be checked against its citation: a blocker must quote a documented refusal, a
+warning a sentence the build contradicts, a question only needs a reason to ask. The SARIF
+mapping is fixed (blocker to `error`, warning to `warning`, question to `note`) and loses
+nothing a CI consumer needs.
+
+**Reopen if** a store documents a fourth kind of consequence (a soft warning in App Store
+Connect that is neither a refusal nor nothing), or when law-only rules arrive in phase 3 and
+need telling apart from store questions.
+
+## 17. Rules ship in the package; `--rules DIR` extends the set and overrides by id
+
+*Added 10 December 2026, with the rule pack.*
+
+**Decision.** The shipped rules are package data, `src/preflight/data/rules/<id>.yaml`
+with `schema.json` beside them, read with `importlib.resources`. `preflight check --rules
+DIR` reads the `*.yaml` files in `DIR` as well, in file-name order; a rule whose id is
+already present replaces the earlier one in place, a new id is appended. There is no mode
+that drops the shipped set, and no directory is read without being named on the command
+line.
+
+**Alternatives.** Replace: `--rules DIR` runs only what is in `DIR`, so a team that wants
+one rule more copies the shipped set and loses every later update and the freshness check.
+Extend without override: a team cannot soften a severity or reword a requirement for its
+own review process without forking the package. A user configuration directory read
+automatically: convenient and invisible, and a verdict should not depend on which machine
+produced it.
+
+**Why.** The pack is the part of preflight that carries meaning, so it has to travel with
+the inventory version it was written for (a rule names finding kinds and component kinds
+the schema enumerates, and a test keeps the schema's lists equal to the model's), and it
+has to be adjustable by the people who answer for a release: a legal team that treats the
+nested-manifest question as a warning in its own process should be able to write that down
+in one file and keep everything else. Override by id is the smallest mechanism that allows
+it; the report records each rule's `origin`, so a verdict from a retuned rule says so.
+
+**Reopen if** users need to switch a shipped rule off (an `enabled: false` field or a
+`--disable ID` flag, not a replacing mode), or if a second platform's rules make one
+directory large enough to want a sub-directory per platform.
