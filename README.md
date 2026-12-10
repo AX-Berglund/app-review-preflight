@@ -7,7 +7,7 @@ Pre-submission legal and store-policy checks for iOS and Android apps, so the
 compliance review happens before you press Submit instead of two weeks after.
 
 **Status: phase 1, the iOS MVP, in progress. The four commands exist (`scan`, `diff`, `check`,
-`intake`), all iOS; nothing released yet.** The starting question: the legal review before
+`intake`), with SARIF output and a GitHub Action, all iOS; nothing released yet.** The starting question: the legal review before
 an iOS app can ship takes about two weeks. Where does that time go, and could a tool
 take some of it back? The two documents below answer that, with sources.
 
@@ -554,10 +554,114 @@ inside the archive, not a file in a repository: the tool reads what the store re
 does not know the project layout that produced it, so it reports the path it can state
 rather than guess at one.
 
+### GitHub Action
+
+The repository is also a composite GitHub Action. In a workflow that has built an archive,
+`uses: AX-Berglund/app-review-preflight@<ref>` scans it, lists what changed since the build
+that shipped when `previous` is given, runs the rule pack, writes the SARIF file, posts a
+step summary and fails the step on blockers. It installs preflight from its own checkout with
+uv, so the ref pins the tool and the lock file pins its dependencies, and it runs wherever
+the archive is, a macOS runner included ([decision 24](docs/decisions.md)).
+
+| Input | Default | What it is |
+|---|---|---|
+| `archive` | required | The build to check: an `.xcarchive`, `.ipa` or `.app`. |
+| `previous` | none | The build that shipped before: the JSON inventory an earlier run saved (the `inventory` output) or an archive. |
+| `rules` | none | A directory of extra rule files; a rule with a shipped rule's id replaces it. |
+| `fail-on` | `blocker` | Fail the step when a verdict of this severity or worse exists: `blocker`, `warning` or `none`. |
+| `sarif` | `preflight.sarif` | Where to write the SARIF file. |
+
+Outputs: `sarif` (the file written), `inventory` (the archive's JSON inventory, to keep as the
+next release's `previous`), `blockers`, `warnings` and `questions` (counts).
+
+```yaml
+name: App review preflight
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write  # for upload-sarif only; the preflight step needs no permission
+
+jobs:
+  preflight:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Archive
+        run: >-
+          xcodebuild archive -scheme Focus -destination 'generic/platform=iOS'
+          -archivePath build/Focus.xcarchive CODE_SIGNING_ALLOWED=NO
+      - name: Preflight
+        id: preflight
+        uses: AX-Berglund/app-review-preflight@main
+        with:
+          archive: build/Focus.xcarchive
+          previous: review/shipped.json  # the inventory of the release that shipped
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()  # the SARIF file is written before the step fails on a blocker
+        with:
+          sarif_file: ${{ steps.preflight.outputs.sarif }}
+          category: preflight
+```
+
+The Action does not upload the SARIF file itself: the `upload-sarif` step after it does,
+which keeps the token and the `security-events` permission out of the Action and lets it run
+in a repository without code scanning, where the failing step and the summary are the whole
+value ([decision 26](docs/decisions.md)). The gate runs last, after the SARIF, the JSON
+report, the summary and the outputs are written, so a failed step is as informative as a
+passed one; `fail-on` takes `blocker`, `warning` or `none` and not `question`, because a
+question is answered by a person and not by a change to the build ([decision
+25](docs/decisions.md)). The job log carries the text report and the diff in full.
+
+The step summary on the synthetic app, the candidate release against the one that shipped,
+trimmed to three verdicts:
+
+```markdown
+## preflight: Focus Timer Pro 1.5.0 (150)
+
+7 verdict(s) from 10 rule(s) on `Focus-1.5.0.xcarchive`; SARIF written to `preflight.sarif`.
+
+| Severity | Count |
+|---|---|
+| blocker | 2 |
+| warning | 1 |
+| question | 4 |
+
+- **blocker** `required-reason-api-undeclared`: Focus.app/Watch/FocusWatch.app/FocusWatch uses NSPrivacyAccessedAPICategoryUserDefaults (\_OBJC\_CLASS\_$\_NSUserDefaults); no privacy manifest in Focus.app/Watch/FocusWatch.app covers it
+- **warning** `tracking-domains-without-tracking`: Focus.app/Frameworks/Analytics.framework/PrivacyInfo.xcprivacy declares NSPrivacyTracking false and lists 1 tracking domain(s): t2.vendor.example
+- **question** `background-mode-declared`: UIBackgroundModes declares location
+
+### Changes since the previous build (33)
+
+| Class | Changes |
+|---|---|
+| Identity | 3 |
+| Build environment | 3 |
+| Purpose strings | 3 |
+| Background modes | 1 |
+| URL schemes | 1 |
+| Queried URL schemes | 2 |
+| Ad networks | 1 |
+| Encryption | 1 |
+| Components | 3 |
+| Privacy manifests | 2 |
+| Tracking | 5 |
+| Collected data types | 3 |
+| Accessed API categories | 2 |
+| Findings | 3 |
+```
+
+This repository's own CI runs the Action on that synthetic app (the `action` job in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml)): `scripts/build_fixture_app.py`
+writes the two releases the test suite builds as archives, the Action runs on the candidate
+with `fail-on: none`, and the job checks the SARIF file and the counts above, then runs the
+Action twice more to see the default gate fail on the blockers and a `fail-on` it does not
+accept fail at once.
+
 ## Roadmap
 
-- **A GitHub Action** that scans an archive, diffs it against the shipped inventory and
-  fails on blockers.
 - **The diff as a rule subject:** a change class (tracking turned on, a new tracking domain,
   an SDK added) as something a rule can match, on the same declarative form.
 - **Android:** the second platform in the cross-store model, starting with the inventory.
@@ -570,7 +674,8 @@ uv run preflight --version
 uv run pytest
 ```
 
-`ruff`, `mypy --strict` and the tests run in CI on Python 3.12 and 3.13.
+`ruff`, `mypy --strict` and the tests run in CI on Python 3.12 and 3.13; a second job runs the
+GitHub Action on the synthetic app.
 
 The Apple lists the checks use live in `src/preflight/data/`, each file with its source URL
 and retrieval date, edited only against the page; the rules live in `src/preflight/data/rules/`,
