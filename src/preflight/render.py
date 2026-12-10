@@ -106,7 +106,7 @@ def _tri(value: bool | None) -> str:
     return "undeclared" if value is None else ("yes" if value else "no")
 
 
-_HEADINGS: dict[ChangeKind, str] = {
+HEADINGS: dict[ChangeKind, str] = {
     "identity": "Identity",
     "build-environment": "Build environment",
     "purpose-strings": "Purpose strings",
@@ -123,6 +123,7 @@ _HEADINGS: dict[ChangeKind, str] = {
     "accessed-apis": "Accessed API categories",
     "findings": "Findings",
 }
+"""Each change class as the text output and the GitHub Action's summary head it."""
 
 
 def render_diff_text(diff: Diff) -> str:
@@ -143,7 +144,7 @@ def render_diff_text(diff: Diff) -> str:
         if not changes:
             continue
         lines.append("")
-        lines.append(_HEADINGS[kind])
+        lines.append(HEADINGS[kind])
         lines.extend(f"  {_change_line(change)}" for change in changes)
     return "\n".join(lines) + "\n"
 

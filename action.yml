@@ -1,0 +1,154 @@
+name: app-review-preflight
+description: >-
+  Scan a built iOS archive, list what changed since the build that shipped, run the rule
+  pack and write SARIF; fail on blockers.
+author: Axel Berglund
+
+branding:
+  icon: check-square
+  color: blue
+
+inputs:
+  archive:
+    description: The build to check, an .xcarchive, .ipa or .app.
+    required: true
+  previous:
+    description: >-
+      The build that shipped before this one, to list what changed since: the JSON
+      inventory an earlier run saved (the `inventory` output) or an archive.
+    required: false
+    default: ""
+  rules:
+    description: >-
+      A directory of rule files to load in addition to the shipped rules; a rule with the id
+      of a shipped rule replaces it.
+    required: false
+    default: ""
+  fail-on:
+    description: >-
+      Fail the step when a verdict of this severity or worse exists: blocker, warning or
+      none. A question never fails the step; it is for a reviewer, not for CI.
+    required: false
+    default: blocker
+  sarif:
+    description: Where to write the SARIF file, for a later `upload-sarif` step.
+    required: false
+    default: preflight.sarif
+
+outputs:
+  sarif:
+    description: The SARIF file written.
+    value: ${{ inputs.sarif }}
+  inventory:
+    description: >-
+      The JSON inventory of the archive, in the runner's temporary directory; keep it as the
+      next release's `previous`.
+    value: ${{ steps.scan.outputs.inventory }}
+  blockers:
+    description: The number of blocker verdicts.
+    value: ${{ steps.summary.outputs.blockers }}
+  warnings:
+    description: The number of warning verdicts.
+    value: ${{ steps.summary.outputs.warnings }}
+  questions:
+    description: The number of question verdicts.
+    value: ${{ steps.summary.outputs.questions }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the inputs
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        case "$FAIL_ON" in
+          blocker|warning|none) ;;
+          *)
+            echo "::error::fail-on must be blocker, warning or none, not '$FAIL_ON'"
+            exit 1
+            ;;
+        esac
+
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        python-version: "3.12"
+        enable-cache: false  # the cache is keyed on the caller's lock file, not this one
+
+    - name: Install preflight from the action's checkout
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: uv sync --locked --no-dev --project "$ACTION_PATH"
+
+    - name: Scan the archive
+      id: scan
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ARCHIVE: ${{ inputs.archive }}
+      run: |
+        work="$RUNNER_TEMP/preflight"
+        mkdir -p "$work"
+        uv run --no-sync --project "$ACTION_PATH" preflight scan --format json \
+          -o "$work/inventory.json" "$ARCHIVE"
+        echo "work=$work" >> "$GITHUB_OUTPUT"
+        echo "inventory=$work/inventory.json" >> "$GITHUB_OUTPUT"
+
+    - name: Compare with the previous build
+      if: inputs.previous != ''
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PREVIOUS: ${{ inputs.previous }}
+        INVENTORY: ${{ steps.scan.outputs.inventory }}
+        WORK: ${{ steps.scan.outputs.work }}
+      run: |
+        uv run --no-sync --project "$ACTION_PATH" preflight diff "$PREVIOUS" "$INVENTORY"
+        uv run --no-sync --project "$ACTION_PATH" preflight diff --format json \
+          -o "$WORK/diff.json" "$PREVIOUS" "$INVENTORY"
+
+    - name: Run the rule pack
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        RULES: ${{ inputs.rules }}
+        SARIF: ${{ inputs.sarif }}
+        INVENTORY: ${{ steps.scan.outputs.inventory }}
+        WORK: ${{ steps.scan.outputs.work }}
+      run: |
+        rules=()
+        if [ -n "$RULES" ]; then rules=(--rules "$RULES"); fi
+        mkdir -p "$(dirname "$SARIF")"
+        uv run --no-sync --project "$ACTION_PATH" preflight check --fail-on none "${rules[@]}" \
+          --format sarif -o "$SARIF" "$INVENTORY"
+        uv run --no-sync --project "$ACTION_PATH" preflight check --fail-on none "${rules[@]}" \
+          --format json -o "$WORK/report.json" "$INVENTORY"
+
+    - name: Write the step summary and the outputs
+      id: summary
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        SARIF: ${{ inputs.sarif }}
+        WORK: ${{ steps.scan.outputs.work }}
+        PREVIOUS: ${{ inputs.previous }}
+      run: |
+        diff=()
+        if [ -n "$PREVIOUS" ]; then diff=(--diff "$WORK/diff.json"); fi
+        uv run --no-sync --project "$ACTION_PATH" python "$ACTION_PATH/scripts/action_summary.py" \
+          --report "$WORK/report.json" "${diff[@]}" --sarif "$SARIF" \
+          --summary "$GITHUB_STEP_SUMMARY" --outputs "$GITHUB_OUTPUT"
+
+    - name: Report, and fail on verdicts at or above fail-on
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        RULES: ${{ inputs.rules }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        INVENTORY: ${{ steps.scan.outputs.inventory }}
+      run: |
+        rules=()
+        if [ -n "$RULES" ]; then rules=(--rules "$RULES"); fi
+        uv run --no-sync --project "$ACTION_PATH" preflight check --fail-on "$FAIL_ON" \
+          "${rules[@]}" "$INVENTORY"
