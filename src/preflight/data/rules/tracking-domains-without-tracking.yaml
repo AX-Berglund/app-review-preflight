@@ -1,0 +1,25 @@
+id: tracking-domains-without-tracking
+title: Tracking domains listed with NSPrivacyTracking false
+platform: ios
+severity: warning
+requirement: >-
+  A privacy manifest that lists NSPrivacyTrackingDomains must set NSPrivacyTracking to true.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/privacy-manifest-files
+  section: Create a privacy manifest
+  quote: >-
+    To provide a list of internet domains in NSPrivacyTrackingDomains, set NSPrivacyTracking
+    to true.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacytrackingdomains
+rationale: >-
+  The manifest names domains that engage in tracking and declares that the app or SDK does
+  not track: one of the two statements is wrong. The system fails requests to listed domains
+  until the user allows tracking, which an app that never asks never gets, so the SDK's
+  requests to those domains may fail in production. No automated rejection for the mismatch is
+  documented, hence a warning; the fix depends on which statement is true.
+match:
+  manifest:
+    tracking: false
+    has_tracking_domains: true

@@ -1,0 +1,31 @@
+id: required-reason-api-undeclared
+title: Required-reason API used without a declared reason
+platform: ios
+severity: blocker
+requirement: >-
+  For each executable or dynamic library in an app that uses a required-reason API, the
+  bundle that includes it must contain a privacy manifest that reports the API category with
+  at least one approved reason. Since 1 May 2024, App Store Connect does not accept an upload
+  that leaves one out.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+  quote: >-
+    For each executable or dynamic library in an app that uses a required reason API, the
+    bundle that includes the executable or dynamic library needs to include a privacy manifest
+    file that reports the API.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/news/?id=3d8a9yyh
+  - https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes
+rationale: >-
+  Apple's page states that uploads without the declaration are not accepted after 1 May 2024,
+  and the ITMS-91053 email that precedes the refusal names the category. The finding names
+  the binary, the category, the symbols or selectors that show the use, and the manifest that
+  should declare it; where that manifest lists the category without a reason code, the same
+  page requires at least one approved reason. A first-party framework or extension without a
+  manifest of its own is a gap by this sentence even where a shipping app has passed with one,
+  so the rule keeps the severity and leaves the reviewer to read which bundle the finding is
+  about.
+match:
+  finding:
+    kind: required-reason-api-undeclared

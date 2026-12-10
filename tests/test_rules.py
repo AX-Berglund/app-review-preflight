@@ -21,7 +21,7 @@ import yaml
 from conftest import APP_INFO, APP_MANIFEST, build_app, write_plist
 from preflight.ios import open_app_bundle, scan_bundle
 from preflight.model import Inventory
-from preflight.rules import RuleError, check, load_rules, parse_rule
+from preflight.rules import RuleError, builtin_rules, check, load_rules, parse_rule
 from preflight.rules.load import MODEL_ENUMS, load_rule_file, schema_enums
 from preflight.rules.model import Rule
 
@@ -173,11 +173,13 @@ def test_a_user_directory_extends_the_set_and_a_repeated_id_overrides_in_place(
     (second / "demo.yaml").write_text(rule_text(severity="blocker", title="Retuned"))
 
     rules = load_rules([first, second])
-    assert [(r.id, r.severity, r.title) for r in rules] == [
+    shipped = builtin_rules()
+    assert [r.id for r in rules[: len(shipped)]] == [r.id for r in shipped]
+    assert [(r.id, r.severity, r.title) for r in rules[len(shipped) :]] == [
         ("demo", "blocker", "Retuned"),
         ("other", "warning", "A demo rule"),
     ]
-    assert rules[0].origin == str(second / "demo.yaml")
+    assert rules[len(shipped)].origin == str(second / "demo.yaml")
 
 
 def test_an_unreadable_rule_file_is_a_rule_error(tmp_path: Path) -> None:

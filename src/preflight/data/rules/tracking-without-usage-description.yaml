@@ -1,0 +1,31 @@
+id: tracking-without-usage-description
+title: Tracking declared, no tracking usage description
+platform: ios
+severity: blocker
+requirement: >-
+  An app that tracks, itself or through an SDK whose manifest declares NSPrivacyTracking,
+  must ask permission through App Tracking Transparency, and that prompt requires
+  NSUserTrackingUsageDescription in the app's Info.plist.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/information-property-list/nsusertrackingusagedescription
+  quote: >-
+    This key is required. Your app crashes if it attempts to use the AppTrackingTransparency
+    framework without including the key in your target’s properties in Xcode.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/app-store/review/guidelines/
+  - https://developer.apple.com/documentation/bundleresources/privacy-manifest-files
+  - https://developer.apple.com/app-store/user-privacy-and-data-use/
+rationale: >-
+  A privacy manifest in the build declares NSPrivacyTracking true: by Apple's definition the
+  app or that SDK uses data for tracking under the App Tracking Transparency framework, and
+  guideline 5.1.2(i) requires explicit permission from users through those APIs. Without
+  NSUserTrackingUsageDescription the prompt cannot be shown (the request crashes the app), so
+  the app either never asks or does not ship the string the prompt needs. A blocker because
+  the guideline states the ground for rejection in so many words. The facts are the manifest's
+  flag and the absent key; the fix is the key, or an SDK configuration that does not track.
+match:
+  manifest:
+    tracking: true
+  app:
+    purpose_string_absent: NSUserTrackingUsageDescription

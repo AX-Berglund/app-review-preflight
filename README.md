@@ -70,8 +70,10 @@ the same way: a listed framework whose only manifest is in such a nested bundle 
 `listed-sdk-manifest-in-nested-resource-bundle`, not a framework shipped without one
 ([decision 13](docs/decisions.md)).
 
-A finding is a fact with a citation, not a verdict. The release diff below already runs
-on this fact base; the rule pack and the intake pack will.
+A finding is a fact with a citation, not a verdict. The release diff and the rule pack
+below run on this fact base, and the rule pack is the one layer that says what a fact
+means: every verdict it gives names the rule, the facts it matched, and the page the rule
+stands on. The intake pack will run on the same base.
 
 ```bash
 uv run preflight scan path/to/App.ipa
@@ -221,6 +223,109 @@ matched by what they are about (kind, bundle, category, SDK), not by their wordi
 scanner's warnings are not diffed. A saved inventory is read at this version's schema only,
 never upgraded in place ([decision 14](docs/decisions.md)).
 
+
+### Rules
+
+`preflight check` runs the rule pack over a build, or over a saved inventory, and prints a
+verdict for every rule that applies. A rule is one YAML file: the store's requirement
+paraphrased in a sentence or two, the page it is written on with a verbatim quote and the
+day the quote was last compared with the page, a severity, a rationale, and a declarative
+`match` on inventory facts, validated against the JSON schema shipped beside the rules.
+Ten rules ship today, all iOS: a required-reason API used without a declared reason and a
+listed SDK shipped without a manifest are blockers (Apple documents the upload refusal for
+both); the two nested-manifest kinds are a question for a framework and a warning for a
+package bundle next to the app executable, the split [decisions 12 and
+13](docs/decisions.md) were made for; tracking declared without
+`NSUserTrackingUsageDescription` is a blocker; tracking domains listed with
+`NSPrivacyTracking` false, and an empty or placeholder purpose string, are warnings; a
+missing `ITSAppUsesNonExemptEncryption` and each declared background mode are questions.
+
+Three severities, each defined by the evidence that licenses it ([decision
+16](docs/decisions.md)): a `blocker` cites a documented refusal, a `warning` a sentence of
+Apple's that the build contradicts, and a `question` is something a reviewer must answer,
+never a verdict on the build. The run fails on blockers by default (`--fail-on`). Rules
+cannot run code ([decision 15](docs/decisions.md)); a directory of your own extends the
+shipped set and may replace a shipped rule by id (`--rules DIR`, [decision
+17](docs/decisions.md)).
+
+```bash
+uv run preflight check path/to/App.ipa
+uv run preflight check --format json shipped.json -o report.json
+uv run preflight check --rules ./review-rules --fail-on warning path/to/App.xcarchive
+```
+
+On the synthetic app, trimmed:
+
+```text
+Focus Timer  com.example.focus  version 1.4.0 (140)
+  platform ios   Focus.app
+  10 rule(s)   6 verdict(s): 3 blocker, 3 question
+
+blocker   listed-sdk-without-manifest  Listed SDK shipped without a privacy manifest
+  Focus.app/Frameworks/Alamofire.framework is 'Alamofire' on Apple's list of SDKs that must ship a privacy manifest, and has none
+  facts: findings[3]
+  requirement: An app that includes one of the SDKs on Apple's list must ship that SDK's privacy manifest. App Store Connect refuses a new app, or an update that adds a listed SDK, when the SDK has none (the ITMS-91061 "Missing privacy manifest" email).
+  source: https://developer.apple.com/support/third-party-SDK-requirements/  (checked 2026-12-10)
+
+blocker   required-reason-api-undeclared  Required-reason API used without a declared reason
+  Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp (_fstat, _stat); Focus.app/PrivacyInfo.xcprivacy does not declare it
+  facts: findings[0]
+  requirement: For each executable or dynamic library in an app that uses a required-reason API, the bundle that includes it must contain a privacy manifest that reports the API category with at least one approved reason. Since 1 May 2024, App Store Connect does not accept an upload that leaves one out.
+  source: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api  (checked 2026-12-10)
+
+blocker   required-reason-api-undeclared  Required-reason API used without a declared reason
+  Focus.app/Watch/FocusWatch.app/FocusWatch uses NSPrivacyAccessedAPICategoryUserDefaults (_OBJC_CLASS_$_NSUserDefaults); no privacy manifest in Focus.app/Watch/FocusWatch.app covers it
+  ...
+
+question  background-mode-declared  Background mode declared
+  UIBackgroundModes declares remote-notification
+  facts: app.background_modes[0]
+  requirement: Apps may use background services only for their intended purposes. Each mode in UIBackgroundModes is a claim App Review checks against what the app does.
+  source: https://developer.apple.com/app-store/review/guidelines/  section: 2.5.4  (checked 2026-12-10)
+
+question  listed-sdk-manifest-nested  Listed SDK's manifest nested inside its package product
+  Focus.app/Frameworks/Lottie_-7B2E0C4A91D35F68_PackageProduct.framework is 'Lottie' on Apple's list of SDKs that must ship a privacy manifest, and has none at its root; a manifest sits in .../Lottie_Lottie.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in ...
+  ...
+
+question  nested-manifest-in-framework  Package manifest nested inside a framework
+  Focus.app/Frameworks/Net_-5D3F0A1C_PackageProduct.framework/Net_-5D3F0A1C_PackageProduct uses NSPrivacyAccessedAPICategoryDiskSpace (_statfs); no privacy manifest in .../Net_-5D3F0A1C_PackageProduct.framework covers it; declared in .../Net_Net.bundle/PrivacyInfo.xcprivacy, a resource bundle nested in ...
+  facts: findings[2]
+  requirement: Apple places a framework's privacy manifest at the root of the framework bundle. Xcode places a Swift package's manifest, a package resource, in a bundle one level below that root when the product is linked dynamically.
+  source: https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk  section: Add a privacy manifest to your framework  (checked 2026-12-10)
+```
+
+The four rules that are quiet here are quiet for a reason the build shows: the Analytics
+manifest declares tracking and the app has the usage description; no manifest lists tracking
+domains while declaring no tracking; the app declares `ITSAppUsesNonExemptEncryption`; the
+two purpose strings are sentences. Each `facts:` entry is a path into the JSON inventory,
+so a verdict can be followed to the value it rests on. The JSON report lists the rules that
+ran, each with its requirement, source, rationale and origin file, and the verdicts with
+their facts and values. The exit status is 1 when a verdict at or above `--fail-on` exists.
+
+What a verdict does not say: a blocker means Apple has written that it refuses the upload,
+not that this upload was refused; where a shipping app has passed with the same gap (the
+first-party frameworks without manifests in
+[`research/phase0-validation.md`](research/phase0-validation.md)), the rule keeps Apple's
+written sentence and the reviewer reads which bundle it is about. A question is the tool
+declining to decide: the nested-manifest layouts are exactly that, a declaration that
+exists one level below where Apple's text puts it, and the one that may belong to a
+different party than the binary that uses the API
+([#18](https://github.com/AX-Berglund/app-review-preflight/issues/18)) is the warning.
+
+## Roadmap
+
+- **Intake pack:** the evidence a reviewer asks for, generated from the build: the
+  inventory, the diff against the last release, the verdicts, in one document.
+- **SARIF output** for `check`, so verdicts land in a code-scanning tab; the report model
+  already carries what the format needs (rule metadata, levels, locations).
+- **A GitHub Action** that scans an archive, diffs it against the shipped inventory and
+  fails on blockers.
+- **The diff as a rule subject:** a change class (tracking turned on, a new tracking domain,
+  an SDK added) as something a rule can match, on the same declarative form.
+- **Android:** the second platform in the cross-store model, starting with the inventory.
+- **Freshness:** the cited pages are fetched on a schedule and a stale `last_checked` is
+  flagged, so a quote never outlives its page unnoticed.
+
 ## Development
 
 ```bash
@@ -232,7 +337,9 @@ uv run pytest
 `ruff`, `mypy --strict` and the tests run in CI on Python 3.12 and 3.13.
 
 The Apple lists the checks use live in `src/preflight/data/`, each file with its source URL
-and retrieval date, edited only against the page. The symbol and selector names for the
+and retrieval date, edited only against the page; the rules live in `src/preflight/data/rules/`,
+one file per rule with the quote it stands on and the day the quote was last compared with
+the page, validated against `schema.json` beside them. The symbol and selector names for the
 required-reason APIs were not written from memory: `tools/required-reason-probe/run.sh`
 compiles a Swift and an Objective-C probe that call every listed API against the iOS SDK and
 prints what the linked binaries import, which is where the YAML entries come from.

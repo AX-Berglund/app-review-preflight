@@ -1,0 +1,24 @@
+id: encryption-export-undeclared
+title: Export compliance not declared in Info.plist
+platform: ios
+severity: question
+requirement: >-
+  Without ITSAppUsesNonExemptEncryption in Info.plist, App Store Connect asks the export
+  compliance questions at every upload. The key answers them in the build.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption
+  quote: >-
+    If you don’t have the ITSAppUsesNonExemptEncryption key in your app’s Info.plist file, App
+    Store Connect walks you through an export compliance questionnaire every time you upload a
+    new version of your app.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations
+rationale: >-
+  A question, not a verdict: whether the app's encryption is exempt is a judgment about the
+  code and the export regulations that the build does not settle, and the upload still goes
+  through, with a questionnaire for whoever uploads. Answering it once in the build puts the
+  answer on record, the same for every release, where the release diff will show it change.
+match:
+  app:
+    uses_non_exempt_encryption: undeclared

@@ -1,0 +1,25 @@
+id: background-mode-declared
+title: Background mode declared
+platform: ios
+severity: question
+requirement: >-
+  Apps may use background services only for their intended purposes. Each mode in
+  UIBackgroundModes is a claim App Review checks against what the app does.
+source:
+  url: https://developer.apple.com/app-store/review/guidelines/
+  section: "2.5.4"
+  quote: >-
+    Multitasking apps may only use background services for their intended purposes: VoIP,
+    audio playback, location, task completion, local notifications, etc.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/xcode/configuring-background-execution-modes
+  - https://developer.apple.com/documentation/bundleresources/information-property-list/uibackgroundmodes
+rationale: >-
+  A background mode keeps the app running when the user leaves it, and App Review asks what
+  for. The build shows the mode, not the feature that justifies it, so the rule asks, one
+  question per mode: which user-facing function needs it? The modes carry very different
+  review weight (remote-notification is routine, location and audio are looked at closely),
+  and the reviewer, not the tool, knows the app.
+match:
+  background_mode: {}

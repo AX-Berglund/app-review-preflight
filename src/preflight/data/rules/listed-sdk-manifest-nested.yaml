@@ -1,0 +1,29 @@
+id: listed-sdk-manifest-nested
+title: Listed SDK's manifest nested inside its package product
+platform: ios
+severity: question
+requirement: >-
+  An app that includes one of the SDKs on Apple's list must ship that SDK's privacy
+  manifest. The SDK here ships one, in a bundle one level below the root of the framework
+  Xcode built for its package product.
+source:
+  url: https://developer.apple.com/support/third-party-SDK-requirements/
+  quote: >-
+    You must include the privacy manifest for any SDK listed below when you submit new apps in
+    App Store Connect that include those SDKs, or when you submit an app update that adds one
+    of the listed SDKs as part of the update.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk
+rationale: >-
+  The SDK is on Apple's list and does ship a manifest: the package's, in the
+  <Package>_<Target>.bundle inside the <Name>_<hash>_PackageProduct.framework Xcode built for
+  the dynamically linked product. Apple's instructions to SDK authors say to ship the manifest
+  as a package resource, and its page on manifest locations names the framework root; the two
+  meet one level apart. The ITMS-91061 email names SDKs with no privacy manifest files in the
+  app bundle; whether its check looks inside the framework is not documented. The tool asks
+  rather than decides (decision 13 in docs/decisions.md): confirm with a TestFlight upload, or
+  ask the SDK for a release that places the manifest at the framework root.
+match:
+  finding:
+    kind: listed-sdk-manifest-in-nested-resource-bundle
