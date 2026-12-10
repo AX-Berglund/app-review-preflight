@@ -1,0 +1,27 @@
+id: listed-sdk-without-manifest
+title: Listed SDK shipped without a privacy manifest
+platform: ios
+severity: blocker
+requirement: >-
+  An app that includes one of the SDKs on Apple's list must ship that SDK's privacy
+  manifest. App Store Connect refuses a new app, or an update that adds a listed SDK, when
+  the SDK has none (the ITMS-91061 "Missing privacy manifest" email).
+source:
+  url: https://developer.apple.com/support/third-party-SDK-requirements/
+  quote: >-
+    You must include the privacy manifest for any SDK listed below when you submit new apps in
+    App Store Connect that include those SDKs, or when you submit an app update that adds one
+    of the listed SDKs as part of the update.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk
+rationale: >-
+  Apple's page names the list and the condition, and the ITMS-91061 email names the SDK and
+  its path in the bundle when the condition is met. The requirement is stated for new apps
+  and for updates that add a listed SDK; an update that keeps an SDK it already shipped is
+  not named, which the release diff can tell. The fix is a version of the SDK that ships its
+  manifest, not a manifest the app writes on the SDK's behalf. The finding names the
+  framework and the list entry it matched.
+match:
+  finding:
+    kind: listed-sdk-without-manifest

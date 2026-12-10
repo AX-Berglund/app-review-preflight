@@ -1,0 +1,31 @@
+id: nested-manifest-next-to-executable
+title: Category declared only by a package bundle next to the executable
+platform: ios
+severity: warning
+requirement: >-
+  The bundle that includes an executable must itself report the required-reason API
+  categories the executable uses. A static library's use is its host executable's use, and a
+  package's manifest copied into the host bundle is the package's declaration, not the host's.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+  quote: >-
+    If you use the API in your app’s code, then you need to report the API in your app’s
+    privacy manifest file. If you use the API in your third-party SDK’s code, then you need to
+    report the API in your third-party SDK’s privacy manifest file.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk
+rationale: >-
+  The category is used by the app's, an embedded app's or an extension's executable and
+  declared only in a <Package>_<Target>.bundle at that bundle's root: the manifest of a Swift
+  package, which Xcode copies next to the executable of every host that depends on it. The
+  symbol table shows that the executable imports the API, not whose code calls it, so the
+  package's declaration may not speak for the use at all; a host's own call to the same API
+  is declared by nobody. Apple's text asks the host for its own declaration, and whether App
+  Store Connect merges nested manifests at upload is not documented. A warning rather than a
+  blocker because the category and a reason are present in the artefact; the fix is to add
+  the category, with the host's own reason, to the host's manifest.
+match:
+  finding:
+    kind: manifest-in-nested-resource-bundle
+    component_kind: [app, embedded_app, extension]

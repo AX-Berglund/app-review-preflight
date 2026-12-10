@@ -1,0 +1,30 @@
+id: purpose-string-placeholder
+title: Purpose string empty or a placeholder
+platform: ios
+severity: warning
+requirement: >-
+  Every purpose string must be non-blank and describe accurately and specifically why the app
+  needs the protected resource. App Review checks the purpose strings of every protected
+  resource the app's code reaches.
+source:
+  url: https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources
+  section: Adhere to the requirements for purpose strings
+  quote: >-
+    The purpose string isn’t blank and doesn’t consist solely of whitespace characters.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/app-store/review/guidelines/
+rationale: >-
+  The text is empty, whitespace, or a phrase that marks a string nobody has written yet (TODO,
+  TBD, placeholder, lorem ipsum, "description", "your text here"). Apple's requirements for
+  purpose strings rule out the blank ones and ask for a description that is accurate,
+  meaningful and specific, and guideline 5.1.1(ii) asks that purpose strings clearly and
+  completely describe the use of the data; a placeholder is neither. The patterns catch what
+  is unmistakably not a purpose string, not whether a real one is good enough. A warning
+  because a weak string is a review finding, not an upload failure.
+match:
+  purpose_string:
+    text_matches:
+      - '^\s*$'
+      - '(?i)\b(todo|tbd|tba|fixme|xxx+|placeholder|lorem ipsum)\b'
+      - '(?i)^\s*(description|usage description|purpose string|your (text|description) here|enter (a )?description|n/?a|none|test|testing)\s*\.?\s*$'

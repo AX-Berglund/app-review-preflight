@@ -1,0 +1,31 @@
+id: nested-manifest-in-framework
+title: Package manifest nested inside a framework
+platform: ios
+severity: question
+requirement: >-
+  Apple places a framework's privacy manifest at the root of the framework bundle. Xcode
+  places a Swift package's manifest, a package resource, in a bundle one level below that
+  root when the product is linked dynamically.
+source:
+  url: https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk
+  section: Add a privacy manifest to your framework
+  quote: >-
+    For iOS, iPadOS, tvOS, visionOS, or watchOS frameworks, place the privacy manifest at the
+    root of your framework’s bundle.
+  last_checked: "2026-12-10"
+see_also:
+  - https://developer.apple.com/documentation/bundleresources/privacy-manifest-files
+rationale: >-
+  The declaration exists, with a reason code, written by the party whose code uses the API,
+  one level below where Apple's text puts it because Xcode put it there: a dynamically linked
+  Swift package becomes a <Name>_<hash>_PackageProduct.framework with the package's resources,
+  manifest included, in a <Package>_<Target>.bundle inside it. Apple's text names the framework
+  root and does not name the nested location; whether App Store Connect reads it is not
+  documented, and apps on the App Store ship this layout. The tool cannot settle that, so it
+  asks: confirm from the SDK's release notes or a TestFlight upload that the nested declaration
+  was accepted, or copy the category and reason into the app's own manifest. The weighing is
+  the rule's, not the inventory's (decision 12 in docs/decisions.md).
+match:
+  finding:
+    kind: manifest-in-nested-resource-bundle
+    component_kind: framework
