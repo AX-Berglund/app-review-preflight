@@ -255,33 +255,44 @@ def test_check_text_reports_verdicts_with_their_citation(app_bundle: Path, tmp_p
     write_rule(rules)
     write_rule(rules, id="modes", severity="question", match={"background_mode": {}})
     result = CliRunner().invoke(main, ["check", "--rules", str(rules), str(app_bundle)])
-    assert result.exit_code == 1, result.output  # a blocker, with the default --fail-on
+    assert result.exit_code == 1, result.output  # blockers, with the default --fail-on
     lines = result.output.splitlines()
     assert lines[0] == "Focus Timer  com.example.focus  version 1.4.0 (140)"
     assert lines[1] == f"  platform ios   {app_bundle}"
-    assert lines[2] == "  2 rule(s)   3 verdict(s): 2 blocker, 1 question"
+    # The ten shipped rules and the two from the directory; the demo blocker doubles the two
+    # required-reason verdicts, the demo question doubles the background-mode one.
+    assert lines[2] == "  12 rule(s)   9 verdict(s): 5 blocker, 4 question"
     assert lines[3] == ""
-    assert lines[4] == "blocker   demo  A demo rule"
-    assert lines[5].startswith("  Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp")
-    assert lines[6] == "  facts: findings[0]"
-    assert lines[7] == "  requirement: Something the store requires."
-    assert lines[8] == (
+    assert lines[4].startswith("blocker   listed-sdk-without-manifest  ")  # shipped rules first
+    start = lines.index("blocker   demo  A demo rule")
+    assert lines[start + 1].startswith(
+        "  Focus.app/Focus uses NSPrivacyAccessedAPICategoryFileTimestamp"
+    )
+    assert lines[start + 2] == "  facts: findings[0]"
+    assert lines[start + 3] == "  requirement: Something the store requires."
+    assert lines[start + 4] == (
         "  source: https://developer.apple.com/documentation/demo  (checked 2026-12-10)"
     )
+    assert lines[start + 5] == ""
     assert "question  modes  A demo rule" in lines
     assert "  UIBackgroundModes declares remote-notification" in lines
 
 
-def test_check_exit_status_follows_fail_on(app_bundle: Path, tmp_path: Path) -> None:
+def test_check_exit_status_follows_fail_on(ipa_file: Path, tmp_path: Path) -> None:
+    # A build with nothing to block on: the fixture's inventory with its findings removed,
+    # so the shipped rules leave one question (the background mode) and a demo rule adds one.
+    scan = CliRunner().invoke(main, ["scan", "--format", "json", str(ipa_file)])
+    clean = tmp_path / "clean.json"
+    clean.write_text(json.dumps({**json.loads(scan.output), "findings": []}))
     rules = tmp_path / "rules"
     write_rule(rules, severity="question", match={"background_mode": {}})
 
     def status(*args: str) -> int:
-        result = CliRunner().invoke(main, ["check", "--rules", str(rules), *args, str(app_bundle)])
-        assert "1 verdict(s): 1 question" in result.output, result.output
+        result = CliRunner().invoke(main, ["check", "--rules", str(rules), *args, str(clean)])
+        assert "2 verdict(s): 2 question" in result.output, result.output
         return result.exit_code
 
-    assert status() == 0  # the default, --fail-on blocker, lets a question through
+    assert status() == 0  # the default, --fail-on blocker, lets questions through
     assert status("--fail-on", "warning") == 0
     assert status("--fail-on", "question") == 1
     assert status("--fail-on", "none") == 0
@@ -297,11 +308,13 @@ def test_check_json_is_the_report(ipa_file: Path, tmp_path: Path) -> None:
     data = json.loads(result.output)
     assert data["platform"] == "ios" and data["source"] == str(ipa_file)
     assert data["schema_version"] == SCHEMA_VERSION
-    assert [r["id"] for r in data["rules"]] == ["demo"]
-    assert data["rules"][0]["origin"] == str(rules / "demo.yaml")
-    assert [v["rule"] for v in data["verdicts"]] == ["demo", "demo"]
-    assert data["verdicts"][0]["facts"][0]["path"] == "findings[0]"
-    assert data["verdicts"][0]["source"]["last_checked"] == "2026-12-10"
+    ids = [r["id"] for r in data["rules"]]
+    assert len(ids) == 11 and ids[-1] == "demo"  # the shipped ten, then the directory's
+    assert data["rules"][-1]["origin"] == str(rules / "demo.yaml")
+    assert data["rules"][0]["origin"] == f"{ids[0]}.yaml"
+    demo = [v for v in data["verdicts"] if v["rule"] == "demo"]
+    assert [v["facts"][0]["path"] for v in demo] == ["findings[0]", "findings[1]"]
+    assert demo[0]["source"]["last_checked"] == "2026-12-10"
 
 
 def test_check_accepts_a_saved_inventory(ipa_file: Path, tmp_path: Path) -> None:
@@ -328,7 +341,8 @@ def test_check_writes_to_output_file_and_still_sets_the_status(
     assert result.exit_code == 1, result.output
     assert result.stdout == ""
     assert "wrote" in result.stderr
-    assert len(json.loads(target.read_text())["verdicts"]) == 2
+    verdicts = json.loads(target.read_text())["verdicts"]
+    assert sum(1 for v in verdicts if v["rule"] == "demo") == 2
 
 
 def test_check_rejects_a_bad_rule_file_with_a_clean_error(app_bundle: Path, tmp_path: Path) -> None:
