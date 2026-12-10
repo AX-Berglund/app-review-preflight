@@ -359,3 +359,96 @@ had been transcribed as the one-word framework name.
 fires on rewording that does not change the requirement often enough that the issue thread
 becomes noise; the answer is then a `section` citation with a shorter quote, not a looser
 match.
+
+## 19. The intake pack is rendered in plain Python, not through a template engine
+
+*Added 10 December 2026, with the intake pack.*
+
+**Decision.** `preflight intake` builds its Markdown with string formatting in
+`src/preflight/intake.py`: one function per section, small vocabularies that put Apple's
+key names into a reviewer's words and keep the key beside the translation, and a table
+helper that escapes what Markdown would misread. No template engine, no new dependency.
+
+**Alternatives.** Jinja2: the engine contributors know, with inheritance and filters, and a
+template per section would keep the wording out of the code. `string.Template` from the
+standard library: no dependency, but no loops or conditions, so the logic stays in Python
+and the template holds only the paragraphs. A document model (sections, tables, items)
+rendered by a pluggable backend: the right shape once a second output format exists.
+
+**Why.** The work in the pack is not layout but deciding what to say: which facts a verdict
+rests on and what to call each, that a tracking flag was removed rather than set to false,
+when the labels sentence applies, how to write a value the scan could not read. That is
+control flow over three fact bases, and it reads better as Python next to the sentences it
+produces than as template logic in a second language, where the tests would drive the
+template through the engine anyway. A template engine earns its place when the people who
+change the wording are not the people who change the code, which is the organisation's own
+intake form of the full vision, not the first version. The cost is that the document's shape
+is code: a contributor who wants a different pack edits Python.
+
+**Reopen if** organisation-specific templates arrive (a legal team's own intake form), or a
+second output format needs the same content laid out differently; both are the job a template
+engine, or a document model with two renderers, exists for.
+
+## 20. Markdown only; no HTML or PDF
+
+*Added 10 December 2026, with the intake pack.*
+
+**Decision.** The intake pack is one Markdown file, written to standard output or to
+`-o FILE`. No `--format` option, no HTML, no PDF.
+
+**Alternatives.** HTML as well: one dependency (`markdown` or `mistune`) and a page that
+opens in a browser with its tables laid out. PDF: the format a legal department files, through
+a converter such as pandoc or a library such as WeasyPrint, both heavy, with a layout that
+would be the tool's rather than the organisation's. Both: a document model with renderers,
+as in decision 19.
+
+**Why.** The pack's job is to arrive where the review happens, and that is a ticket: Jira,
+GitHub, GitLab, Linear and Confluence render Markdown pasted into a description, and a code
+review shows the difference between two packs as a diff. One format means one set of
+structural tests and one wording; the layout belongs to the tool that displays it, and the
+file is readable in a terminal and in an e-mail as it is. HTML would add a dependency for a
+presentation the ticket already provides; PDF would fix a layout nobody has asked for. The
+research left open whether a generated attachment counts as intake or gets re-keyed into a
+form (`research/solution-ideas.md`, open question 8); the answer decides the format, and
+until the interviews give it, Markdown is the cheapest form to be wrong in.
+
+**Reopen if** interviews say a Markdown attachment is not accepted as intake and a PDF would
+be, or a reviewer asks for the pack in a form a ticket cannot carry; a stable PDF layout was
+named in the full vision from the start.
+
+## 21. One document from three fact bases; verdicts first, the diff as a section, no model of its own
+
+*Added 10 December 2026, with the intake pack.*
+
+**Decision.** `render_intake(inventory, report, diff)` takes the three results preflight
+already computes and writes one document in the reviewer's order: decisions, changes,
+declarations, appendix. The verdicts are about the new build only. The changes section
+lists the diff's classes in a reviewer's words and adds one sentence of its own: that the
+App Privacy labels need updating when a tracking or collected-data declaration changed. The
+pack has no dataclass, no `to_dict`, no JSON form and no schema version; the three JSON
+outputs are its machine form.
+
+**Alternatives.** An `IntakePack` dataclass with a JSON form: a fourth schema to version and
+keep in step, for a consumer nobody has, when the three outputs already carry everything the
+pack says. Verdicts on both builds with "appeared" and "resolved" between them: the diff
+already lists findings that appeared or resolved, and a verdict delta is the planned "diff as
+a rule subject" (decision 15), where a change class becomes something a rule matches and its
+verdicts land in the decisions section like any other. The tool's order, inventory then diff
+then verdicts: it is how the facts are computed, not how they are read; a reviewer with ten
+minutes reads the decisions and stops.
+
+**Why.** The test the pack has to pass is the intake test from the research: could review
+begin on receipt? That puts the decisions first, each with its facts and its citation, so the
+reviewer never opens the inventory to check one. The diff follows because the material-change
+test (does this release need review at all?) is what the two-week queue turns on, and the
+labels sentence is the one consequence the inventory supports without a rule: the labels are
+entered by hand from the declarations, so a changed declaration is a label to re-enter.
+Everything else is reference. Keeping the pack a rendering keeps the fact bases the only
+things with a schema, and keeps "nothing the pack says is more than the inventory supports"
+checkable: every sentence traces to a field, a path or a verdict, and the limits of the scan
+are written into the document rather than left to the reader to know.
+
+**Reopen if** a consumer wants the pack as data (ticket fields filled from it, a dashboard),
+or when the diff becomes a rule subject: a change then carries a verdict, the changes and the
+decisions sections share items, and the document should say which decisions arise from
+changes.

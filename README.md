@@ -3,7 +3,8 @@
 Pre-submission legal and store-policy checks for iOS and Android apps, so the
 compliance review happens before you press Submit instead of two weeks after.
 
-**Status: phase 1, the iOS MVP, in progress. Nothing released yet.** The starting question: the legal review before
+**Status: phase 1, the iOS MVP, in progress. The four commands exist (`scan`, `diff`, `check`,
+`intake`), all iOS; nothing released yet.** The starting question: the legal review before
 an iOS app can ship takes about two weeks. Where does that time go, and could a tool
 take some of it back? The two documents below answer that, with sources.
 
@@ -73,7 +74,7 @@ the same way: a listed framework whose only manifest is in such a nested bundle 
 A finding is a fact with a citation, not a verdict. The release diff and the rule pack
 below run on this fact base, and the rule pack is the one layer that says what a fact
 means: every verdict it gives names the rule, the facts it matched, and the page the rule
-stands on. The intake pack will run on the same base.
+stands on. The intake pack puts all three into one document for the person who signs off.
 
 ```bash
 uv run preflight scan path/to/App.ipa
@@ -312,10 +313,141 @@ exists one level below where Apple's text puts it, and the one that may belong t
 different party than the binary that uses the API
 ([#18](https://github.com/AX-Berglund/app-review-preflight/issues/18)) is the warning.
 
+### Intake pack
+
+`preflight intake` writes the document a legal or privacy reviewer reads instead of the
+app: one Markdown file, meant to be pasted into a ticket or sent as it is, assembled from
+the inventory, the rule verdicts and, with `--previous`, the release diff. It is written in
+the order a reviewer reads, which is not the order the tool computes: what needs a decision
+first (every verdict, blockers before warnings before questions, each with the facts of the
+build it rests on and the Apple page it stands on, quoted), then what changed since the
+build that shipped, then what the build declares (purpose strings as the user reads them,
+tracking, collected data, required-reason API declarations, background modes, URL schemes,
+the encryption declaration), then an appendix with every bundle, the API use seen in each
+executable, the scan warnings, and what the scan cannot see. Apple's key names are put into
+a reviewer's words, with the key kept beside the translation so it can be checked; a key the
+tool does not know is shown as it is.
+
+```bash
+uv run preflight intake path/to/App.xcarchive -o intake.md
+uv run preflight intake --previous shipped.json path/to/App.xcarchive -o intake.md
+uv run preflight intake --rules ./review-rules path/to/App.ipa
+```
+
+The pack for the next release of the synthetic app against the one before it, trimmed to
+one item per section:
+
+```markdown
+# Intake pack: Focus Timer Pro 1.5.0 (build 150)
+
+- **App:** Focus Timer Pro (`com.example.focus`)
+- **Version:** 1.5.0 (build 150)
+- **Platform:** iOS, minimum OS 17.0
+- **Built with:** SDK iphoneos26.1, Xcode 2610
+- **Build:** `candidate/Focus.app`
+- **Previous build:** `shipped/Focus.app`, 1.4.0 (build 140)
+- **Generated:** 2026-12-10 by preflight 0.1.0
+
+## 1. What needs a decision
+
+A **blocker** is a gap for which Apple has written that it refuses the upload. A **warning** is a
+declaration in the build that contradicts a sentence of Apple's, with no documented refusal. A
+**question** is something only a person who knows the app can answer; the tool takes no position on it.
+
+7 items from 10 rules: 2 blockers, 1 warning, 4 questions.
+
+### Blockers (2)
+
+#### B1. Required-reason API used without a declared reason
+
+Focus.app/Watch/FocusWatch.app/FocusWatch uses NSPrivacyAccessedAPICategoryUserDefaults
+(_OBJC_CLASS_$_NSUserDefaults); no privacy manifest in Focus.app/Watch/FocusWatch.app covers it.
+
+- **Where:** `Focus.app/Watch/FocusWatch.app`
+- **Executable:** `Focus.app/Watch/FocusWatch.app/FocusWatch`
+- **API category:** user defaults APIs (`NSPrivacyAccessedAPICategoryUserDefaults`)
+- **Seen in the executable:** `_OBJC_CLASS_$_NSUserDefaults`
+- **Manifest that should declare it:** none in `Focus.app/Watch/FocusWatch.app`
+- **In the inventory:** `findings[0]`
+
+**Requirement.** For each executable or dynamic library in an app that uses a required-reason API,
+the bundle that includes it must contain a privacy manifest that reports the API category with at
+least one approved reason. Since 1 May 2024, App Store Connect does not accept an upload that leaves one out.
+
+**Source.** <https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api>
+(compared with the page on 2026-12-10).
+
+> For each executable or dynamic library in an app that uses a required reason API, the bundle that
+> includes the executable or dynamic library needs to include a privacy manifest file that reports the API.
+
+Rule `required-reason-api-undeclared`.
+
+## 2. What changed since the previous build
+
+33 changes.
+
+**The App Privacy labels in App Store Connect need updating.** This build changes what the privacy
+manifests declare about collected data or tracking (the Tracking and Collected data items below),
+and the labels are entered by hand from those declarations.
+
+### What the user is told when asked for access
+
+- The app now asks for location while the app is in use, telling the user: “Show cafes near you.”
+  (`NSLocationWhenInUseUsageDescription`).
+- The app no longer carries a purpose string for permission to track (App Tracking Transparency);
+  it read “Used to measure ad campaigns.” (`NSUserTrackingUsageDescription`).
+
+### Tracking
+
+- `Focus.app/Frameworks/Analytics.framework` now declares `NSPrivacyTracking` false (was true).
+- `Focus.app/Frameworks/Analytics.framework` now lists `t2.vendor.example` as a tracking domain.
+
+### Collected data
+
+- `Focus.app` now declares that it collects email address (`NSPrivacyCollectedDataTypeEmailAddress`),
+  linked to the user, not used for tracking, for app functionality.
+
+## 3. What the build declares
+
+### Collected data
+
+| Data type | Declared by | Linked to the user | Used for tracking | Purposes |
+|---|---|---|---|---|
+| crash data (`NSPrivacyCollectedDataTypeCrashData`) | `Focus.app` | no | no | app functionality |
+| email address (`NSPrivacyCollectedDataTypeEmailAddress`) | `Focus.app` | yes | no | app functionality |
+| device ID (`NSPrivacyCollectedDataTypeDeviceID`) | `Focus.app/Frameworks/Analytics.framework` | no | yes | third-party advertising |
+
+## 4. Appendix: everything in the build
+
+### Components (12)
+
+| Kind | Path | Identifier | Version | Privacy manifest |
+|---|---|---|---|---|
+| app | `Focus.app` | `com.example.focus` | 1.5.0 | yes |
+| embedded app | `Focus.app/Watch/FocusWatch.app` | `com.example.focus.watchkitapp` | 1.4.0 | no |
+| framework | `Focus.app/Frameworks/Analytics.framework` | `com.vendor.analytics` | 7.3.0 | yes |
+
+### What the scan cannot see
+
+- A symbol table shows that an executable imports an API, not which code calls it: a static
+  library linked into the app appears as the app's own use, and the SDK is not named.
+- Whether a declared reason code is the right one for the use is a judgment the tool does not make.
+```
+
+The sentence about the labels is the one thing the pack says that no rule says: the labels
+in App Store Connect are entered by hand from the manifests' declarations, so a changed
+declaration is a label to re-enter, and the pack says so whenever a tracking or
+collected-data declaration changed. Everything else in the document traces to a field of
+the inventory, a change in the diff or a verdict, and where the scan cannot know (a static
+library's use shows up as the app's, a name assembled at run time leaves no trace, a reason
+code may be the wrong one, a nested manifest may or may not satisfy App Store Connect) the
+last section says so. The exit status is 0 whatever the verdicts: the pack is a document,
+and `check` is the gate. It is Markdown only, rendered in plain Python, and a rendering of
+the three fact bases rather than a fourth with a schema of its own ([decisions 19 to
+21](docs/decisions.md)).
+
 ## Roadmap
 
-- **Intake pack:** the evidence a reviewer asks for, generated from the build: the
-  inventory, the diff against the last release, the verdicts, in one document.
 - **SARIF output** for `check`, so verdicts land in a code-scanning tab; the report model
   already carries what the format needs (rule metadata, levels, locations).
 - **A GitHub Action** that scans an archive, diffs it against the shipped inventory and

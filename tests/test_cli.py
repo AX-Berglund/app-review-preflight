@@ -354,3 +354,87 @@ def test_check_rejects_a_bad_rule_file_with_a_clean_error(app_bundle: Path, tmp_
         result.output
     )
     assert "Focus Timer" not in result.output  # nothing ran
+
+
+def test_intake_writes_the_pack_with_every_section(ipa_file: Path) -> None:
+    result = CliRunner().invoke(main, ["intake", str(ipa_file)])
+    assert result.exit_code == 0, result.output  # the pack is a document, not a gate
+    lines = result.output.splitlines()
+    assert lines[0] == "# Intake pack: Focus Timer 1.4.0 (build 140)"
+    assert f"- **Build:** `{ipa_file}`" in lines
+    headings = [line for line in lines if line.startswith("## ")]
+    assert headings == [
+        "## 1. What needs a decision",
+        "## 2. What the build declares",
+        "## 3. Appendix: everything in the build",
+    ]
+    assert "#### B1. Listed SDK shipped without a privacy manifest" in lines
+    assert "Rule `listed-sdk-without-manifest`." in lines
+    assert "### Components (12)" in lines
+
+
+def test_intake_with_previous_adds_the_changes_and_accepts_a_saved_inventory(
+    ipa_file: Path, tmp_path: Path
+) -> None:
+    saved = tmp_path / "shipped.json"
+    scan = CliRunner().invoke(main, ["scan", "--format", "json", "-o", str(saved), str(ipa_file)])
+    assert scan.exit_code == 0, scan.output
+    new_app = build_new_app(tmp_path / "next")
+    result = CliRunner().invoke(main, ["intake", "--previous", str(saved), str(new_app)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == "# Intake pack: Focus Timer Pro 1.5.0 (build 150)"
+    # The previous side read from JSON names the artefact it was scanned from.
+    assert f"- **Previous build:** `{ipa_file}`, 1.4.0 (build 140)" in lines
+    headings = [line for line in lines if line.startswith("## ")]
+    assert headings[1] == "## 2. What changed since the previous build"
+    assert len(headings) == 4
+    assert "33 changes." in lines
+    assert "**The App Privacy labels in App Store Connect need updating.**" in result.output
+
+
+def test_intake_uses_extra_rules(app_bundle: Path, tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    write_rule(rules, severity="question", match={"background_mode": {}})
+    result = CliRunner().invoke(main, ["intake", "--rules", str(rules), str(app_bundle)])
+    assert result.exit_code == 0, result.output
+    assert "7 items from 11 rules: 3 blockers, 4 questions." in result.output
+    assert "Rule `demo`." in result.output
+
+
+def test_intake_writes_to_output_file(xcarchive_dir: Path, tmp_path: Path) -> None:
+    target = tmp_path / "intake.md"
+    result = CliRunner().invoke(main, ["intake", "-o", str(target), str(xcarchive_dir)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == ""
+    assert "wrote" in result.stderr
+    assert target.read_text().startswith("# Intake pack: Focus Timer 1.4.0 (build 140)\n")
+
+
+def test_intake_rejects_bad_inputs_with_a_clean_error(app_bundle: Path, tmp_path: Path) -> None:
+    def run(*args: str) -> str:
+        result = CliRunner().invoke(main, ["intake", *args])
+        assert result.exit_code == 1, result.output
+        assert "# Intake pack" not in result.output
+        return result.output
+
+    stray = tmp_path / "notes.txt"
+    stray.write_text("hello")
+    assert "expected an .ipa file, an .xcarchive or a .app directory" in run(str(stray))
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json")
+    assert "broken.json: not readable as JSON" in run("--previous", str(broken), str(app_bundle))
+
+    scanned = CliRunner().invoke(main, ["scan", "--format", "json", str(app_bundle)])
+    android = tmp_path / "android.json"
+    android.write_text(json.dumps({**json.loads(scanned.output), "platform": "android"}))
+    assert "cannot compare an android build with an ios build" in (
+        run("--previous", str(android), str(app_bundle))
+    )
+
+    rules = tmp_path / "rules"
+    path = write_rule(rules, severity="fatal")
+    assert f"Error: {path}: does not match the rule schema" in (
+        run("--rules", str(rules), str(app_bundle))
+    )

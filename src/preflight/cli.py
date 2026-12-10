@@ -12,23 +12,35 @@ import click
 
 from preflight import __version__
 from preflight.diff import DiffError, diff_inventories
+from preflight.intake import render_intake
 from preflight.ios import ArchiveError, open_app_bundle, scan_bundle
 from preflight.model import Inventory, InventoryFormatError
 from preflight.render import render_diff_text, render_report_text, render_text
-from preflight.rules import SEVERITIES, Report, RuleError, Severity, load_rules
+from preflight.rules import SEVERITIES, Report, Rule, RuleError, Severity, load_rules
 from preflight.rules import check as run_rules
 
 _INPUT = click.Path(exists=True, path_type=Path)
 
+_output_option = click.option(
+    "-o",
+    "--output",
+    type=click.Path(dir_okay=False, writable=True, path_type=Path),
+    help="Write to this file instead of standard output.",
+)
+
+_rules_option = click.option(
+    "--rules",
+    "rule_dirs",
+    multiple=True,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="A directory of rule files to load in addition to the shipped rules; a rule with "
+    "the id of a shipped rule replaces it. May be given more than once.",
+)
+
 
 def _output_options(command: Callable[..., None]) -> Callable[..., None]:
     for option in (
-        click.option(
-            "-o",
-            "--output",
-            type=click.Path(dir_okay=False, writable=True, path_type=Path),
-            help="Write to this file instead of standard output.",
-        ),
+        _output_option,
         click.option(
             "--format",
             "fmt",
@@ -92,14 +104,7 @@ def diff(old: Path, new: Path, fmt: str, output: Path | None) -> None:
 
 @main.command()
 @click.argument("artefact", type=_INPUT)
-@click.option(
-    "--rules",
-    "rule_dirs",
-    multiple=True,
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="A directory of rule files to load in addition to the shipped rules; a rule with "
-    "the id of a shipped rule replaces it. May be given more than once.",
-)
+@_rules_option
 @click.option(
     "--fail-on",
     type=click.Choice([*SEVERITIES, "none"]),
@@ -121,14 +126,55 @@ def check(
     ARTEFACT is an .ipa, .xcarchive or .app, or a JSON inventory written earlier by
     `preflight scan --format json`.
     """
-    try:
-        rules = load_rules(rule_dirs)
-    except RuleError as exc:
-        raise click.ClickException(str(exc)) from exc
-    report = run_rules(_load(artefact), rules)
+    report = run_rules(_load(artefact), _rules(rule_dirs))
     _emit(report.to_dict() if fmt == "json" else render_report_text(report), output)
     if _fails(report, fail_on):
         sys.exit(1)
+
+
+@main.command()
+@click.argument("build", type=_INPUT)
+@click.option(
+    "--previous",
+    type=_INPUT,
+    help="The build that shipped before this one, to list what changed since: an .ipa, "
+    ".xcarchive or .app, or a JSON inventory written by `preflight scan --format json`.",
+)
+@_rules_option
+@_output_option
+def intake(
+    build: Path, previous: Path | None, rule_dirs: tuple[Path, ...], output: Path | None
+) -> None:
+    """Write the intake pack for BUILD: the document a reviewer reads instead of the app.
+
+    One Markdown file, meant to be pasted into a ticket or sent as it is, in the order a
+    legal or privacy reviewer reads: what needs a decision (every rule verdict, blockers
+    first, with the facts of the build behind it and the Apple page it stands on), what
+    changed since the previous build when --previous is given, what the build declares
+    (purpose strings as the user reads them, tracking, collected data, required-reason API
+    declarations, background modes, URL schemes, encryption), and an appendix listing every
+    bundle and what the scan could not read. The exit status is 0 whatever the verdicts;
+    `preflight check` is the gate.
+
+    BUILD is an .ipa, .xcarchive or .app, or a JSON inventory written earlier by
+    `preflight scan --format json`.
+    """
+    rules = _rules(rule_dirs)
+    inventory = _load(build)
+    diff = None
+    if previous is not None:
+        try:
+            diff = diff_inventories(_load(previous), inventory)
+        except DiffError as exc:
+            raise click.ClickException(str(exc)) from exc
+    _emit(render_intake(inventory, run_rules(inventory, rules), diff), output)
+
+
+def _rules(rule_dirs: tuple[Path, ...]) -> list[Rule]:
+    try:
+        return load_rules(rule_dirs)
+    except RuleError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _fails(report: Report, fail_on: str) -> bool:
