@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AX-Berglund/app-review-preflight/blob/main/src/preflight/data/rules/schema.json",
+  "title": "preflight rule",
+  "description": "One rule of the rule pack: a store requirement with a checkable artefact, the page it is written on, and the facts of an inventory it applies to. One rule per YAML file, named <id>.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "platform", "severity", "requirement", "source", "rationale", "match"],
+  "properties": {
+    "id": {
+      "description": "Stable slug a verdict cites; the file is named after it.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "description": "What the rule is about, in a few words.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "platform": {
+      "description": "The platform(s) whose inventories the rule runs on.",
+      "oneOf": [
+        { "$ref": "#/$defs/platform" },
+        { "type": "array", "items": { "$ref": "#/$defs/platform" }, "minItems": 1, "uniqueItems": true }
+      ]
+    },
+    "severity": { "$ref": "#/$defs/severity" },
+    "requirement": {
+      "description": "The store's requirement, paraphrased in one or two sentences.",
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "description": "Where the requirement is written down, and when that was last checked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "last_checked"],
+      "anyOf": [{ "required": ["quote"] }, { "required": ["section"] }],
+      "properties": {
+        "url": { "type": "string", "pattern": "^https://" },
+        "quote": {
+          "description": "The sentence or sentences on the page, verbatim.",
+          "type": "string",
+          "minLength": 1
+        },
+        "section": {
+          "description": "The section of the page, when a verbatim quote is impractical.",
+          "type": "string",
+          "minLength": 1
+        },
+        "last_checked": {
+          "description": "The day the quote was last compared with the page (ISO 8601).",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
+    "see_also": {
+      "description": "Further pages that bear on the rule; fetched by the freshness check like the source.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^https://" },
+      "uniqueItems": true
+    },
+    "rationale": {
+      "description": "Why the rule has the severity it has, and what a reviewer should make of a verdict.",
+      "type": "string",
+      "minLength": 1
+    },
+    "match": { "$ref": "#/$defs/match" }
+  },
+  "$defs": {
+    "platform": { "enum": ["ios", "android"] },
+    "severity": {
+      "description": "blocker: the store has documented that it rejects or does not accept the artefact as it is. warning: the artefact is inconsistent with the store's text, with no documented automated rejection. question: a reviewer must answer; never a verdict.",
+      "enum": ["blocker", "warning", "question"]
+    },
+    "finding_kind": {
+      "enum": [
+        "required-reason-api-undeclared",
+        "manifest-in-nested-resource-bundle",
+        "listed-sdk-without-manifest",
+        "listed-sdk-manifest-in-nested-resource-bundle"
+      ]
+    },
+    "component_kind": {
+      "enum": ["app", "embedded_app", "framework", "dylib", "extension", "resource_bundle"]
+    },
+    "finding_kinds": {
+      "oneOf": [
+        { "$ref": "#/$defs/finding_kind" },
+        { "type": "array", "items": { "$ref": "#/$defs/finding_kind" }, "minItems": 1, "uniqueItems": true }
+      ]
+    },
+    "component_kinds": {
+      "oneOf": [
+        { "$ref": "#/$defs/component_kind" },
+        { "type": "array", "items": { "$ref": "#/$defs/component_kind" }, "minItems": 1, "uniqueItems": true }
+      ]
+    },
+    "strings": {
+      "description": "One value or a list of values, any of which matches.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true }
+      ]
+    },
+    "regex": {
+      "description": "A Python regular expression, searched (not anchored) in the value.",
+      "type": "string",
+      "format": "regex",
+      "minLength": 1
+    },
+    "match": {
+      "description": "What the rule applies to. Exactly one subject (finding, manifest, purpose_string, background_mode): every subject that meets all the listed conditions is one verdict, and no conditions means every subject. `app` holds conditions on the app that must all hold for the rule to apply at all; alone, it is the subject and yields one verdict.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "finding": { "$ref": "#/$defs/finding_match" },
+        "manifest": { "$ref": "#/$defs/manifest_match" },
+        "purpose_string": { "$ref": "#/$defs/purpose_string_match" },
+        "background_mode": { "$ref": "#/$defs/background_mode_match" },
+        "app": { "$ref": "#/$defs/app_match" }
+      },
+      "oneOf": [
+        { "required": ["finding"] },
+        { "required": ["manifest"] },
+        { "required": ["purpose_string"] },
+        { "required": ["background_mode"] },
+        { "required": ["app"], "propertyNames": { "const": "app" } }
+      ]
+    },
+    "finding_match": {
+      "description": "A finding of the inventory.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "$ref": "#/$defs/finding_kinds" },
+        "component_kind": {
+          "description": "The kind of the bundle the finding is about.",
+          "$ref": "#/$defs/component_kinds"
+        },
+        "component_name": {
+          "description": "Searched in the file name of the bundle the finding is about.",
+          "$ref": "#/$defs/regex"
+        },
+        "category": {
+          "description": "The required-reason API category, as Apple spells it.",
+          "$ref": "#/$defs/strings"
+        },
+        "sdk": {
+          "description": "The listed SDK, as Apple's list spells it.",
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "manifest_match": {
+      "description": "A privacy manifest of any bundle in the artefact.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tracking": {
+          "description": "NSPrivacyTracking as declared; a manifest without the key matches neither value.",
+          "type": "boolean"
+        },
+        "has_tracking_domains": {
+          "description": "Whether NSPrivacyTrackingDomains lists at least one domain.",
+          "type": "boolean"
+        },
+        "component_kind": { "$ref": "#/$defs/component_kinds" }
+      }
+    },
+    "purpose_string_match": {
+      "description": "A purpose string (an NS*UsageDescription key) of the app's Info.plist.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/strings" },
+        "text_matches": {
+          "description": "Regular expressions; the text matches when any of them is found in it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/regex" },
+          "minItems": 1
+        }
+      }
+    },
+    "background_mode_match": {
+      "description": "A mode listed in the app's UIBackgroundModes.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/strings" }
+      }
+    },
+    "app_match": {
+      "description": "Conditions on the app's Info.plist facts.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "purpose_string_present": {
+          "description": "Keys the app's Info.plist must set.",
+          "$ref": "#/$defs/strings"
+        },
+        "purpose_string_absent": {
+          "description": "Keys the app's Info.plist must not set.",
+          "$ref": "#/$defs/strings"
+        },
+        "uses_non_exempt_encryption": {
+          "description": "ITSAppUsesNonExemptEncryption as declared, or `undeclared` when the key is absent.",
+          "enum": [true, false, "undeclared"]
+        },
+        "has_background_modes": {
+          "description": "Whether UIBackgroundModes lists at least one mode.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
