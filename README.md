@@ -6,10 +6,47 @@
 Pre-submission legal and store-policy checks for iOS and Android apps, so the
 compliance review happens before you press Submit instead of two weeks after.
 
-**Status: phase 1, the iOS MVP, in progress. The four commands exist (`scan`, `diff`, `check`,
-`intake`), with SARIF output and a GitHub Action, all iOS; nothing released yet.** The starting question: the legal review before
-an iOS app can ship takes about two weeks. Where does that time go, and could a tool
-take some of it back? The two documents below answer that, with sources.
+**Status: phase 1, the iOS MVP, is tagged as `v0.1.0`: the four commands (`scan`, `diff`,
+`check`, `intake`), SARIF output and a GitHub Action, all iOS. Android is on the roadmap.**
+The starting question: the legal review before an iOS app can ship takes about two weeks.
+Where does that time go, and could a tool take some of it back? The research documents
+below answer that, with sources.
+
+## Results
+
+Three open-source App Store apps, archived unsigned with Xcode 27.0 from their sources as of
+8 December 2026 and run through `preflight scan` and `preflight check` with the shipped rules
+and no options:
+
+| App | Components | Binaries read | Findings | Verdicts: blocker / warning / question | `scan` |
+|---|---|---|---|---|---|
+| NetNewsWire 7.4 (7247), `main` | 21 | 19 | 4 | 4 / 0 / 3 | 0.17 s |
+| Wikipedia `releases/2026.10.13` | 38 | 7 | 3 | 3 / 0 / 2 | 0.28 s |
+| Home Assistant 2026.10.3 (2026), `release/2026.10.3/2026.3322` | 109 | 27 | 19 | 9 / 4 / 10 | 0.25 s |
+
+Every inventory row was checked against an independent walk of the archive (0 wrong rows in
+167 on the first pass, before the watch app became a row of its own), and every symbol behind
+a finding is on Apple's list; greenlight 0.2.0 reported 45 confirmed false positives in 59
+findings on the same three apps. A blocker is Apple's written rule applied to the archive, not
+a prediction: NetNewsWire 7.4 ships with its four. The runs, the hand verification of each
+finding and the comparison with two other tools are in
+[`research/phase0-validation.md`](research/phase0-validation.md); the scan times are
+wall-clock on an Apple Silicon Mac.
+
+## Quickstart
+
+```bash
+uv tool install git+https://github.com/AX-Berglund/app-review-preflight@v0.1.0
+preflight scan Candidate.xcarchive                 # what the build ships, and what its declarations leave out
+preflight check Candidate.xcarchive                # the rule pack's verdicts, each citing its Apple page; exit 1 on a blocker
+preflight scan --format json Shipped.xcarchive -o shipped.json
+preflight diff shipped.json Candidate.xcarchive    # what changed since the build that shipped
+preflight intake --previous shipped.json Candidate.xcarchive -o intake.md   # the document the reviewer reads
+```
+
+Python 3.12 or later. In CI, `uses: AX-Berglund/app-review-preflight@v0.1.0` scans the
+archive a workflow has built, lists what changed since the build that shipped, runs the rules
+and writes SARIF ([GitHub Action](#github-action)).
 
 ## Research
 
@@ -595,7 +632,7 @@ jobs:
           -archivePath build/Focus.xcarchive CODE_SIGNING_ALLOWED=NO
       - name: Preflight
         id: preflight
-        uses: AX-Berglund/app-review-preflight@main
+        uses: AX-Berglund/app-review-preflight@v0.1.0
         with:
           archive: build/Focus.xcarchive
           previous: review/shipped.json  # the inventory of the release that shipped
